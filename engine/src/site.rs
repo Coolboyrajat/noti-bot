@@ -1,0 +1,138 @@
+//! Per-site state machine and persistence (website_data.json).
+use serde_json::{json, Map, Value};
+
+pub const DATA_FILE: &str = "website_data.json";
+
+pub struct Site {
+    pub site_id: String,
+    pub url: String,
+    pub kind: Option<String>, // "single" | "multiple" | detected
+    pub enabled: bool,
+    pub position: usize,
+    pub is_initial_run: bool,
+    pub last_number: Option<String>,
+    pub previous_last_number: Option<String>,
+    pub latest_numbers: Vec<String>,
+    pub flag_url: Option<String>,
+}
+
+impl Site {
+    pub fn new(site_id: String, url: String, kind: Option<String>, position: usize) -> Self {
+        Site {
+            site_id, url, kind, enabled: true, position, is_initial_run: true,
+            last_number: None, previous_last_number: None, latest_numbers: vec![], flag_url: None,
+        }
+    }
+
+    fn is_multiple(&self) -> bool {
+        self.kind.as_deref() == Some("multiple")
+    }
+
+    /// Returns true when a notification should be sent.
+    pub fn process_update(&mut self, data: Vec<String>, flag: Option<String>) -> bool {
+        if data.is_empty() {
+            return false;
+        }
+        if self.kind.is_none() {
+            self.kind = Some(if data.len() > 1 { "multiple" } else { "single" }.to_string());
+        }
+        let first = data[0].clone();
+        let multiple = self.is_multiple();
+
+        if self.last_number.is_none() || (multiple && self.latest_numbers.is_empty()) {
+            self.apply(data, flag, true);
+            return true;
+        }
+        let changed = if multiple {
+            let a: std::collections::HashSet<_> = self.latest_numbers.iter().collect();
+            let b: std::collections::HashSet<_> = data.iter().collect();
+            a != b
+        } else {
+            self.last_number.as_deref() != Some(first.as_str())
+        };
+        if changed {
+            self.apply(data, flag, false);
+        }
+        changed
+    }
+
+    fn apply(&mut self, data: Vec<String>, flag: Option<String>, initial: bool) {
+        let first = data[0].clone();
+        if initial {
+            self.last_number = Some(first);
+            self.previous_last_number = self.last_number.clone();
+        } else {
+            self.previous_last_number = self.last_number.clone();
+            self.last_number = Some(first);
+        }
+        self.is_initial_run = initial;
+        self.flag_url = flag;
+        if self.is_multiple() {
+            self.latest_numbers = data;
+        }
+    }
+
+    pub fn notification(&self) -> Value {
+        let mut v = json!({
+            "site_id": self.site_id,
+            "url": self.url,
+            "type": self.kind,
+            "is_initial_run": self.is_initial_run,
+            "flag_url": self.flag_url,
+            "previous_last_number": self.previous_last_number,
+            "last_number": self.last_number,
+        });
+        if self.is_multiple() {
+            v["numbers"] = json!(self.latest_numbers);
+        } else {
+            v["number"] = json!(self.last_number);
+        }
+        v
+    }
+
+    pub fn describe(&self) -> Value {
+        json!({"site_id": self.site_id, "url": self.url, "type": self.kind,
+               "enabled": self.enabled, "position": self.position})
+    }
+
+    pub fn load(&mut self, file: &Map<String, Value>) {
+        let Some(d) = file.get(&self.site_id).and_then(|v| v.as_object()) else { return };
+        let s = |v: &Value| match v {
+            Value::String(s) => Some(s.clone()),
+            Value::Null => None,
+            o => Some(o.to_string()),
+        };
+        self.last_number = d.get("last_number").and_then(s);
+        self.previous_last_number = d.get("previous_last_number").and_then(s).or_else(|| self.last_number.clone());
+        if let Some(Value::Array(a)) = d.get("latest_numbers") {
+            self.latest_numbers = a.iter().filter_map(s).collect();
+        }
+        if self.last_number.is_none() {
+            self.last_number = self.latest_numbers.first().map(|n| n.trim_start_matches('+').to_string());
+        }
+    }
+
+    pub fn save(&self) {
+        let mut file = read_file();
+        let entry = file.entry(self.site_id.clone()).or_insert_with(|| json!({}));
+        if !entry.is_object() {
+            *entry = json!({});
+        }
+        entry["last_number"] = json!(self.last_number);
+        if self.is_multiple() {
+            entry["previous_last_number"] = json!(self.previous_last_number);
+            entry["latest_numbers"] = json!(self.latest_numbers);
+        }
+        if let Err(e) = std::fs::write(DATA_FILE, Value::Object(file).to_string()) {
+            eprintln!("Error saving website data: {e}");
+        }
+    }
+}
+
+pub fn read_file() -> Map<String, Value> {
+    std::fs::read_to_string(DATA_FILE)
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .and_then(|v| if let Value::Object(m) = v { Some(m) } else { None })
+        .unwrap_or_default()
+}

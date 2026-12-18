@@ -9,6 +9,8 @@
 │   ├── notifications.py   # Notification sending logic
 │   ├── storage.py         # Data storage operations
 │   └── utils.py           # Helper functions
+├── engine/                # Rust core: fetching, parsing, change detection, state
+│   └── src/               # main, config, fetch, parser, site, countries
 ├── main.py                # Entry point (simplified)
 ```
 
@@ -20,7 +22,9 @@
 
 <br>
 
-    pip install aiogram aiohttp bs4 lxml python-dotenv
+    pip install -r requirements.txt
+    cd engine && cargo build --release   # builds the Rust monitoring engine
+    # or set ENGINE_BIN to a prebuilt noti-engine binary
 <br>
 
 ## Hosting Options Comparison
