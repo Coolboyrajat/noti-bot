@@ -351,9 +351,10 @@ async def parse_website_content(url, website_type):
         soup = BeautifulSoup(page_content, "lxml")
         
         selector_patterns = [
-            '.latest-added__title a', 
-            '.numbutton', 
-            '.styles_number__jQoac',
+            '[class*="_numberInfo"] span',
+            '[class*="_number"]:not([class*="_numberInfo"])',
+            '[class*="styles_number__"]',
+            '.numbutton',
             '.card-title'
         ]
         
