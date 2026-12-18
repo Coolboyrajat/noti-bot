@@ -4,12 +4,14 @@ use crate::fetch::{fetch_url_content, ApiClient};
 use scraper::{Html, Selector};
 use std::collections::HashMap;
 
-const SELECTORS: [&str; 5] = [
+const SELECTORS: [&str; 7] = [
     r#"[class*="_numberInfo"] span"#,
     r#"[class*="_number"]:not([class*="_numberInfo"])"#,
     r#"[class*="styles_number__"]"#,
     ".numbutton",
     ".card-title",
+    ".latest-added__title a",
+    ".styles_number__jQoac",
 ];
 
 pub type Parsed = (Vec<String>, Option<String>);
