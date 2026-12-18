@@ -20,8 +20,8 @@
 | URL                | https://your-webpage.com <br> or <br> ["https://your-webpage.com", "https://your-webpage.com"]| The base URL for your website. <br> For Multiple Site Monitoring pass the URL as an array with single or double quotes               |
 | CHAT_ID            | your-telegram-chat-id        | Your Telegram chat ID for notifications      |
 | DISCORD_WEBHOOK_URL | https://discord.com/api/webhooks/... | *(optional)* Also send each notification to a Discord channel |
-| NOTIFY_CHANNELS    | `telegram`, `discord` or `both` | *(optional)* Where notifications go. Default: every channel whose credentials are set |
-| URL_N_CHANNELS     | `discord`                    | *(optional)* Override the channels for site N only |
+| NOTIFY_ON    | `telegram`, `discord` or `both` | *(optional)* Where notifications go. Default: every channel whose credentials are set |
+| URL_N_NOTIFICATION     | `discord`                    | *(optional)* Override the channels for site N only |
 | CHECK_INTERVAL     | 5                            | *(optional)* Seconds between checks          |
 | URL_SELECTORS      | `sel1\|\|sel2`                | *(optional)* CSS selectors for the numbers, separated by `\|\|`. For site N use `URL_N_SELECTORS` |
 
@@ -41,9 +41,9 @@ The two talk over stdio as JSON lines. Build the engine with `cd engine && cargo
 
 ### Choosing where notifications go
 
-- Both at once: `NOTIFY_CHANNELS=both` (or set both `TELEGRAM_BOT_TOKEN` and `DISCORD_WEBHOOK_URL` and leave it unset).
-- Discord only: `NOTIFY_CHANNELS=discord`; no Telegram token is needed.
-- Per site: `URL=["https://a.com","https://b.com"]`, `URL_1_CHANNELS=discord`, `URL_2_CHANNELS=both`.
+- Both at once: `NOTIFY_ON=both` (or set both `TELEGRAM_BOT_TOKEN` and `DISCORD_WEBHOOK_URL` and leave it unset).
+- Discord only: `NOTIFY_ON=discord`; no Telegram token is needed.
+- Per site: `URL=["https://a.com","https://b.com"]`, `URL_1_NOTIFICATION=discord`, `URL_2_NOTIFICATION=both`.
 
 A site that selects a channel without credentials logs a warning and skips it.
 

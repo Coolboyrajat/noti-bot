@@ -52,10 +52,10 @@ pub fn parse_channels(v: &str) -> Vec<String> {
     out
 }
 
-/// Channels for site `n`: `URL_n_CHANNELS`, else `NOTIFY_CHANNELS`, else every
+/// Channels for site `n`: `URL_n_NOTIFICATION`, else `NOTIFY_ON`, else every
 /// channel that has credentials configured (Telegram if no credentials at all).
 fn channels_for(n: usize) -> Vec<String> {
-    for key in [format!("URL_{n}_CHANNELS"), "NOTIFY_CHANNELS".to_string()] {
+    for key in [format!("URL_{n}_NOTIFICATION"), "NOTIFY_ON".to_string()] {
         if let Some(v) = non_empty(&key) {
             let c = parse_channels(&v);
             if c.is_empty() {
