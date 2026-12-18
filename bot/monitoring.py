@@ -148,7 +148,9 @@ async def monitor_websites(bot, send_notification_func):
                 if not website:
                     continue
                 website.apply_event(data)
-                await send_notification_func(data)
+                # Per-site channel selection is decided by the engine.
+                if send_notification_func and "telegram" in data.get("channels", ["telegram"]):
+                    await send_notification_func(data)
             print("[ERROR] Engine exited; restarting in 5s", file=sys.stderr)
         except Exception as e:
             print(f"[ERROR] Engine error: {e}", file=sys.stderr)

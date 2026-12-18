@@ -15,13 +15,14 @@ pub struct Site {
     pub latest_numbers: Vec<String>,
     pub flag_url: Option<String>,
     pub selectors: Vec<String>,
+    pub channels: Vec<String>,
 }
 
 impl Site {
-    pub fn new(site_id: String, url: String, kind: Option<String>, position: usize, selectors: Vec<String>) -> Self {
+    pub fn new(site_id: String, url: String, kind: Option<String>, position: usize, selectors: Vec<String>, channels: Vec<String>) -> Self {
         Site {
             site_id, url, kind, enabled: true, position, is_initial_run: true,
-            last_number: None, previous_last_number: None, latest_numbers: vec![], flag_url: None, selectors,
+            last_number: None, previous_last_number: None, latest_numbers: vec![], flag_url: None, selectors, channels,
         }
     }
 
@@ -82,6 +83,7 @@ impl Site {
             "flag_url": self.flag_url,
             "previous_last_number": self.previous_last_number,
             "last_number": self.last_number,
+            "channels": self.channels,
         });
         if self.is_multiple() {
             v["numbers"] = json!(self.latest_numbers);
@@ -93,7 +95,7 @@ impl Site {
 
     pub fn describe(&self) -> Value {
         json!({"site_id": self.site_id, "url": self.url, "type": self.kind,
-               "enabled": self.enabled, "position": self.position})
+               "enabled": self.enabled, "position": self.position, "channels": self.channels})
     }
 
     pub fn load(&mut self, file: &Map<String, Value>) {

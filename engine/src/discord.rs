@@ -22,7 +22,13 @@ fn new_numbers(data: &Value) -> Vec<String> {
 }
 
 pub fn spawn_notify(c: reqwest::Client, data: Value) {
-    let Some(hook) = discord_webhook() else { return };
+    if !strs(&data["channels"]).iter().any(|c| c == "discord") {
+        return;
+    }
+    let Some(hook) = discord_webhook() else {
+        eprintln!("[WARN] site {} selects discord but DISCORD_WEBHOOK_URL is not set", data["site_id"]);
+        return;
+    };
     tokio::spawn(async move {
         let nums = new_numbers(&data);
         if nums.is_empty() {

@@ -8,6 +8,8 @@ pub struct SiteConfig {
     pub position: usize,
     /// CSS selectors to read numbers from (merged, in document order).
     pub selectors: Vec<String>,
+    /// Where notifications go: "telegram" and/or "discord".
+    pub channels: Vec<String>,
 }
 
 /// Built-in selectors for known sites. A site can need more than one selector
@@ -29,6 +31,51 @@ fn selectors_for(n: usize, url: &str) -> Vec<String> {
         Some(v) => v.split("||").map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).collect(),
         None => default_selectors(url),
     }
+}
+
+/// Parse `telegram`, `discord`, `telegram,discord`, `both`/`all`; unknown names are ignored.
+pub fn parse_channels(v: &str) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    for p in v.split(|c: char| c == ',' || c == '+' || c.is_whitespace()).map(|p| p.trim().to_lowercase()) {
+        let names: &[&str] = match p.as_str() {
+            "telegram" | "tg" => &["telegram"],
+            "discord" => &["discord"],
+            "both" | "all" => &["telegram", "discord"],
+            _ => &[],
+        };
+        for n in names {
+            if !out.iter().any(|o| o == n) {
+                out.push(n.to_string());
+            }
+        }
+    }
+    out
+}
+
+/// Channels for site `n`: `URL_n_CHANNELS`, else `NOTIFY_CHANNELS`, else every
+/// channel that has credentials configured (Telegram if no credentials at all).
+fn channels_for(n: usize) -> Vec<String> {
+    for key in [format!("URL_{n}_CHANNELS"), "NOTIFY_CHANNELS".to_string()] {
+        if let Some(v) = non_empty(&key) {
+            let c = parse_channels(&v);
+            if c.is_empty() {
+                eprintln!("[WARN] {key}={v:?} has no valid channel (use telegram, discord or both)");
+            } else {
+                return c;
+            }
+        }
+    }
+    let mut c = vec![];
+    if non_empty("TELEGRAM_BOT_TOKEN").is_some() {
+        c.push("telegram".to_string());
+    }
+    if discord_webhook().is_some() {
+        c.push("discord".to_string());
+    }
+    if c.is_empty() {
+        c.push("telegram".to_string());
+    }
+    c
 }
 
 pub fn discord_webhook() -> Option<String> {
@@ -78,6 +125,7 @@ pub fn load_site_configs() -> Vec<SiteConfig> {
             out.push(SiteConfig {
                 site_id: format!("site_{n}"),
                 selectors: selectors_for(n, &url),
+                channels: channels_for(n),
                 url,
                 kind: non_empty(&format!("URL_{n}_TYPE")),
                 position: n,
@@ -90,6 +138,7 @@ pub fn load_site_configs() -> Vec<SiteConfig> {
             out.push(SiteConfig {
                 site_id: format!("site_{n}"),
                 selectors: selectors_for(n, &url),
+                channels: channels_for(n),
                 url,
                 kind: non_empty(&format!("URL_{n}_TYPE")),
                 position: n,

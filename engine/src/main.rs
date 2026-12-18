@@ -68,7 +68,7 @@ async fn main() {
     let sites: Vec<Shared> = config::load_site_configs()
         .into_iter()
         .map(|c| {
-            let mut s = site::Site::new(c.site_id, c.url, c.kind, c.position, c.selectors);
+            let mut s = site::Site::new(c.site_id, c.url, c.kind, c.position, c.selectors, c.channels);
             s.load(&saved);
             Arc::new(Mutex::new(s))
         })
