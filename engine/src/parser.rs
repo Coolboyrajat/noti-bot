@@ -65,7 +65,31 @@ fn finish(nums: Vec<String>) -> Option<Parsed> {
     Some((nums, flag))
 }
 
-pub async fn parse_website(c: &reqwest::Client, cache: &tokio::sync::Mutex<StrategyCache>, url: &str) -> Option<Parsed> {
+pub async fn parse_website(
+    c: &reqwest::Client,
+    cache: &tokio::sync::Mutex<StrategyCache>,
+    url: &str,
+    selectors: &[String],
+) -> Option<Parsed> {
+    // Configured selectors are combined into one CSS selector list, so every
+    // matching element is returned once, in document order.
+    if !selectors.is_empty() {
+        let page = fetch_url_content(c, url).await;
+        if !page.is_empty() {
+            if let Some(r) = finish(select(&page, &selectors.join(", "))) {
+                return Some(r);
+            }
+        }
+        let api = ApiClient::new(c.clone(), url);
+        if let Some(r) = finish(api.json_numbers().await) {
+            return Some(r);
+        }
+        if let Some(r) = finish(api.active_numbers().await) {
+            return Some(r);
+        }
+        cache.lock().await.fail(url);
+        return None;
+    }
     let cached = cache.lock().await.get(url);
     match cached {
         Some(Strategy::Html(sel)) => {

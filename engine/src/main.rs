@@ -5,6 +5,7 @@
 //!   stdin  <- {"cmd":"set_enabled","site_id":"site_1","enabled":false}
 //! Logs go to stderr.
 mod config;
+mod discord;
 mod countries;
 mod fetch;
 mod parser;
@@ -35,20 +36,22 @@ async fn check_site(
     cache: Arc<Mutex<parser::StrategyCache>>,
     failures: Arc<Mutex<u32>>,
 ) {
-    let (enabled, url) = {
+    let (enabled, url, selectors) = {
         let g = s.lock().await;
-        (g.enabled, g.url.clone())
+        (g.enabled, g.url.clone(), g.selectors.clone())
     };
     if !enabled || url.is_empty() {
         return;
     }
-    match parser::parse_website(&c, &cache, &url).await {
+    match parser::parse_website(&c, &cache, &url, &selectors).await {
         Some((nums, flag)) => {
             *failures.lock().await = 0;
             let mut g = s.lock().await;
             if g.process_update(nums, flag) {
                 g.save();
-                emit(json!({"event": "notify", "data": g.notification()}));
+                let data = g.notification();
+                emit(json!({"event": "notify", "data": data}));
+                discord::spawn_notify(c.clone(), data);
             }
         }
         None => {
@@ -65,7 +68,7 @@ async fn main() {
     let sites: Vec<Shared> = config::load_site_configs()
         .into_iter()
         .map(|c| {
-            let mut s = site::Site::new(c.site_id, c.url, c.kind, c.position);
+            let mut s = site::Site::new(c.site_id, c.url, c.kind, c.position, c.selectors);
             s.load(&saved);
             Arc::new(Mutex::new(s))
         })

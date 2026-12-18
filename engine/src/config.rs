@@ -6,6 +6,33 @@ pub struct SiteConfig {
     pub url: String,
     pub kind: Option<String>,
     pub position: usize,
+    /// CSS selectors to read numbers from (merged, in document order).
+    pub selectors: Vec<String>,
+}
+
+/// Built-in selectors for known sites. A site can need more than one selector
+/// at once (numbers are rendered under different classes on the same page).
+fn default_selectors(url: &str) -> Vec<String> {
+    if url.contains("esimplus.me") {
+        return vec![
+            r#"[class*="_numberInfo"] span"#.into(),
+            r#"[class*="_number"]:not([class*="_numberInfo"])"#.into(),
+        ];
+    }
+    vec![]
+}
+
+/// `URL_n_SELECTORS` / `URL_SELECTORS`: selectors separated by `||`.
+fn selectors_for(n: usize, url: &str) -> Vec<String> {
+    let custom = non_empty(&format!("URL_{n}_SELECTORS")).or_else(|| if n == 1 { non_empty("URL_SELECTORS") } else { None });
+    match custom {
+        Some(v) => v.split("||").map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).collect(),
+        None => default_selectors(url),
+    }
+}
+
+pub fn discord_webhook() -> Option<String> {
+    non_empty("DISCORD_WEBHOOK_URL")
 }
 
 pub fn check_interval() -> u64 {
@@ -50,6 +77,7 @@ pub fn load_site_configs() -> Vec<SiteConfig> {
             let n = i + 1;
             out.push(SiteConfig {
                 site_id: format!("site_{n}"),
+                selectors: selectors_for(n, &url),
                 url,
                 kind: non_empty(&format!("URL_{n}_TYPE")),
                 position: n,
@@ -61,6 +89,7 @@ pub fn load_site_configs() -> Vec<SiteConfig> {
         while let Some(url) = non_empty(&format!("URL_{n}")) {
             out.push(SiteConfig {
                 site_id: format!("site_{n}"),
+                selectors: selectors_for(n, &url),
                 url,
                 kind: non_empty(&format!("URL_{n}_TYPE")),
                 position: n,

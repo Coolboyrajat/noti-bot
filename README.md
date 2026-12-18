@@ -19,6 +19,9 @@
 | TELEGRAM_BOT_TOKEN | your-telegram-bot-token      | Your Telegram bot's API token                |
 | URL                | https://your-webpage.com <br> or <br> ["https://your-webpage.com", "https://your-webpage.com"]| The base URL for your website. <br> For Multiple Site Monitoring pass the URL as an array with single or double quotes               |
 | CHAT_ID            | your-telegram-chat-id        | Your Telegram chat ID for notifications      |
+| DISCORD_WEBHOOK_URL | https://discord.com/api/webhooks/... | *(optional)* Also send each notification to a Discord channel |
+| CHECK_INTERVAL     | 5                            | *(optional)* Seconds between checks          |
+| URL_SELECTORS      | `sel1\|\|sel2`                | *(optional)* CSS selectors for the numbers, separated by `\|\|`. For site N use `URL_N_SELECTORS` |
 
 <br>
 
@@ -26,6 +29,21 @@
     cd engine && cargo build --release   # builds the Rust monitoring engine
     # or set ENGINE_BIN to a prebuilt noti-engine binary
 <br>
+
+## Architecture
+
+- **Rust engine (`engine/`)** fetches each site, extracts the numbers, detects changes, saves state to `website_data.json` and posts Discord notifications.
+- **Python bot (`bot/`)** starts the engine and sends Telegram notifications, with the buttons and settings menus.
+
+The two talk over stdio as JSON lines. Build the engine with `cd engine && cargo build --release` (the `Dockerfile` does this for you).
+
+### Selectors
+
+By default the engine tries a list of known selectors and uses the first that matches. Some sites need several at once: for `esimplus.me/temporary-numbers` both `[class*="_numberInfo"] span` and `[class*="_number"]:not([class*="_numberInfo"])` are read together and merged in page order. Set `URL_SELECTORS` (or `URL_N_SELECTORS`) to override.
+
+### Discord
+
+Create a webhook in your channel (Channel settings, Integrations, Webhooks), then set `DISCORD_WEBHOOK_URL`. Notifications are sent by the engine itself with the country flag; no Discord bot is needed. The Telegram bot still needs `TELEGRAM_BOT_TOKEN`.
 
 ## Hosting Options Comparison
 

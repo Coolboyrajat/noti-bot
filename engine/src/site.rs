@@ -14,13 +14,14 @@ pub struct Site {
     pub previous_last_number: Option<String>,
     pub latest_numbers: Vec<String>,
     pub flag_url: Option<String>,
+    pub selectors: Vec<String>,
 }
 
 impl Site {
-    pub fn new(site_id: String, url: String, kind: Option<String>, position: usize) -> Self {
+    pub fn new(site_id: String, url: String, kind: Option<String>, position: usize, selectors: Vec<String>) -> Self {
         Site {
             site_id, url, kind, enabled: true, position, is_initial_run: true,
-            last_number: None, previous_last_number: None, latest_numbers: vec![], flag_url: None,
+            last_number: None, previous_last_number: None, latest_numbers: vec![], flag_url: None, selectors,
         }
     }
 
