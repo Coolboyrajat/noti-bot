@@ -7,7 +7,7 @@ from typing import Union, List
 
 from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
 from bot.storage import (
-    storage, save_website_data, create_notification_state, get_notification_state, update_notification_state
+    storage, create_notification_state, get_notification_state, update_notification_state
 )
 
 from bot.config import CHAT_ID, debug_print, DEV_MODE, SINGLE_MODE

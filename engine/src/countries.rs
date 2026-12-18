@@ -1,0 +1,29 @@
+//! Country-code detection from a phone number.
+const CODES: &[(&str, &str)] = &[
+    ("1", "us"), ("7", "ru"), ("30", "gr"), ("31", "nl"), ("32", "be"), ("33", "fr"),
+    ("34", "es"), ("39", "it"), ("40", "ro"), ("41", "ch"), ("43", "at"), ("44", "gb"),
+    ("45", "dk"), ("46", "se"), ("48", "pl"), ("49", "de"), ("52", "mx"), ("55", "br"),
+    ("60", "my"), ("61", "au"), ("62", "id"), ("63", "ph"), ("65", "sg"), ("66", "th"),
+    ("77", "kz"), ("81", "jp"), ("82", "kr"), ("84", "vn"), ("86", "cn"), ("91", "in"),
+    ("212", "ma"), ("225", "ci"), ("230", "mu"), ("234", "ng"), ("351", "pt"), ("353", "ie"),
+    ("354", "is"), ("358", "fi"), ("359", "bg"), ("370", "lt"), ("371", "lv"), ("372", "ee"),
+    ("380", "ua"), ("381", "rs"), ("385", "hr"), ("386", "si"), ("387", "ba"), ("420", "cz"),
+    ("421", "sk"), ("670", "tl"), ("852", "hk"), ("886", "tw"), ("972", "il"), ("995", "ge"),
+    ("1787", "pr"),
+];
+
+/// Strip spaces, dashes and '+'.
+pub fn clean_number(s: &str) -> String {
+    s.chars().filter(|c| !c.is_whitespace() && *c != '-' && *c != '+').collect()
+}
+
+/// Flag URL for the longest matching country code.
+pub fn flag_url(number: &str) -> Option<String> {
+    let n = clean_number(number);
+    let mut codes: Vec<&(&str, &str)> = CODES.iter().collect();
+    codes.sort_by_key(|(c, _)| std::cmp::Reverse(c.len())); // stable
+    codes
+        .into_iter()
+        .find(|(c, _)| n.starts_with(c))
+        .map(|(_, iso)| format!("https://flagpedia.net/data/flags/w580/{iso}.png"))
+}

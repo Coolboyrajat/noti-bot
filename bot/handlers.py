@@ -10,8 +10,9 @@ from bot.config import (
     CHAT_ID, DEV_MODE, SINGLE_MODE, debug_print
 )
 from bot.notifications import create_keyboard, caption_message
+from bot.monitoring import engine
 from bot.storage import (
-    save_last_number, save_website_data, storage, get_notification_state,
+    storage, get_notification_state,
     update_notification_state
 )
 from bot.utils import (
@@ -251,6 +252,7 @@ async def toggle_site_monitoring(callback_query: CallbackQuery):
         if target_id in storage["websites"]:
             website = storage["websites"][target_id]
             website.enabled = not website.enabled
+            await engine.set_enabled(target_id, website.enabled)
 
             # Log the monitoring status change
             status = "started" if website.enabled else "stopped"
@@ -276,9 +278,6 @@ async def toggle_site_monitoring(callback_query: CallbackQuery):
 
             # Update the keyboard
             await callback_query.message.edit_reply_markup(reply_markup=monitoring_keyboard)
-
-            # Save the updated website data
-            await save_website_data(target_id)
 
             status = "enabled" if website.enabled else "disabled"
             await callback_query.answer(f"Monitoring {status} for {website_name} Website")

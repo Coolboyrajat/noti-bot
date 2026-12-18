@@ -2,7 +2,7 @@ import asyncio
 import os
 from bot.imports import (
     Bot, Dispatcher, TELEGRAM_BOT_TOKEN, DefaultBotProperties, 
-    WebsiteMonitor, storage, load_website_configs, 
+    storage, 
     SINGLE_MODE, register_handlers, send_startup_message, 
     monitor_websites, send_notification, DEV_MODE, debug_print
 )
@@ -15,12 +15,6 @@ async def main():
     # Register handlers
     register_handlers(dp)
 
-    # Initialize website monitors
-    website_configs = load_website_configs()
-    for site_id, config in website_configs.items():
-        if config["enabled"] and config["url"]:
-            storage["websites"][site_id] = WebsiteMonitor(site_id, config)
-
     print(f"✅ Bot is live in {'development' if DEV_MODE else 'production'} mode! I am now online 🌐")
     if DEV_MODE:
         debug_print("DEBUG logging is enabled - detailed logs will be displayed")
@@ -31,15 +25,9 @@ async def main():
     # Send startup message
     await send_startup_message(bot)
 
-    # Start monitoring for new numbers across all websites
-    # The monitor_websites function will handle first run detection and initialization
+    # Start the Rust engine; its notify events are forwarded to Telegram
     monitor_task = asyncio.create_task(monitor_websites(bot, lambda data: send_notification(bot, data)))
 
-    # Log status
-    enabled_sites = [f"{site_id} ({website.url})" for site_id, website in storage["websites"].items() if website.enabled]
-    print(f"Monitoring {len(enabled_sites)} websites:")
-    for site in enabled_sites:
-        print(f"  - {site}")
     print(f"Single mode status: {'Enabled' if SINGLE_MODE else 'Disabled'}")
 
     # Wait for both tasks to complete (they should run indefinitely)
