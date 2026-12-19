@@ -8,10 +8,13 @@ use serde_json::{json, Value};
 const COLOR: u32 = 0x2a78d6;
 
 pub async fn send(c: &reqwest::Client, hook: &str, n: &Notice) {
-    // Same text as Telegram, then the number(s) as the third row (unformatted, +15738477131), since
-    // Discord has no per-number buttons.
-    let list = n.numbers.iter().take(20).map(|x| format!("`+{}`", clean_number(x))).collect::<Vec<_>>().join("\n");
-    let text = format!("{}\n\n{list}", caption(&n.numbers).replace('*', "**"));
+    // Same text as Telegram. Only for several numbers, list them raw (+15738477131) under
+    // "Found N numbers", since Discord has no per-number buttons.
+    let mut text = caption(&n.numbers).replace('*', "**");
+    if n.numbers.len() > 1 {
+        let list = n.numbers.iter().take(20).map(|x| format!("`+{}`", clean_number(x))).collect::<Vec<_>>().join("\n");
+        text = format!("{text}\n\n{list}");
+    }
     let label = format!("🌐 Visit Webpage : {}", domain_name(&n.url));
     let mut embed = json!({"description": text, "color": COLOR});
     if let Some(f) = &n.flag_url {
