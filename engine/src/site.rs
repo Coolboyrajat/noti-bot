@@ -16,6 +16,8 @@ pub struct Site {
     pub last_number: Option<String>,
     pub previous_last_number: Option<String>,
     pub latest_numbers: Vec<String>,
+    /// Numbers that appeared in the last announced change (multiple-number sites).
+    pub new_numbers: Vec<String>,
     pub selectors: Vec<String>,
     pub channels: Channels,
 }
@@ -32,19 +34,16 @@ pub struct Notice {
     pub channels: Channels,
 }
 
-/// Numbers listed before `previous` (the newer ones); all of them if it is unknown.
-fn newer_than(all: &[String], previous: Option<&str>) -> Vec<String> {
-    match previous.and_then(|p| all.iter().position(|n| n == p)) {
-        Some(pos) => all[..pos].to_vec(),
-        None => all.to_vec(),
-    }
+/// Numbers in `all` that were not in `seen`, in page order.
+fn unseen(all: &[String], seen: &[String]) -> Vec<String> {
+    all.iter().filter(|n| !seen.contains(n)).cloned().collect()
 }
 
 impl Site {
     pub fn new(site_id: String, url: String, kind: Option<String>, selectors: Vec<String>, channels: Channels) -> Self {
         Site {
             site_id, url, kind, enabled: true, is_initial_run: true,
-            last_number: None, previous_last_number: None, latest_numbers: vec![], selectors, channels,
+            last_number: None, previous_last_number: None, latest_numbers: vec![], new_numbers: vec![], selectors, channels,
         }
     }
 
@@ -67,13 +66,19 @@ impl Site {
             self.apply(data, true);
             return true;
         }
-        let changed = if multiple {
-            let a: std::collections::HashSet<_> = self.latest_numbers.iter().collect();
-            let b: std::collections::HashSet<_> = data.iter().collect();
-            a != b
-        } else {
-            self.last_number.as_deref() != Some(first.as_str())
-        };
+        if multiple {
+            // Only numbers never seen before count. Old ones dropping off the page or the list
+            // reordering must not produce an (empty) announcement.
+            let fresh = unseen(&data, &self.latest_numbers);
+            if fresh.is_empty() {
+                self.latest_numbers = data;
+                return false;
+            }
+            self.apply(data, false);
+            self.new_numbers = fresh;
+            return true;
+        }
+        let changed = self.last_number.as_deref() != Some(first.as_str());
         if changed {
             self.apply(data, false);
         }
@@ -101,7 +106,7 @@ impl Site {
         } else if self.is_initial_run {
             self.latest_numbers.iter().take(1).cloned().collect()
         } else {
-            newer_than(&self.latest_numbers, self.previous_last_number.as_deref())
+            self.new_numbers.clone()
         };
         Notice {
             site_id: self.site_id.clone(),
@@ -164,10 +169,23 @@ mod tests {
     }
 
     #[test]
-    fn newer_numbers() {
-        assert_eq!(newer_than(&v(&["3", "2", "1"]), Some("2")), v(&["3"]));
-        assert_eq!(newer_than(&v(&["3", "2"]), Some("9")), v(&["3", "2"]));
-        assert_eq!(newer_than(&v(&["3", "2"]), None), v(&["3", "2"]));
+    fn unseen_numbers() {
+        assert_eq!(unseen(&v(&["3", "2", "1"]), &v(&["2", "1"])), v(&["3"]));
+        assert_eq!(unseen(&v(&["3", "2"]), &v(&[])), v(&["3", "2"]));
+        assert!(unseen(&v(&["2", "1"]), &v(&["3", "2", "1"])).is_empty());
+    }
+
+    #[test]
+    fn dropped_or_reordered_numbers_do_not_notify() {
+        let mut s = Site::new("site_1".into(), "https://x.com".into(), None, vec![], Channels::default());
+        assert!(s.process_update(v(&["3", "2", "1"])));
+        // an old number dropped off the page: the set changed, nothing is new
+        assert!(!s.process_update(v(&["3", "2"])));
+        // same numbers, different order
+        assert!(!s.process_update(v(&["2", "3"])));
+        // a new one while the first stays put lower down still counts
+        assert!(s.process_update(v(&["2", "3", "9"])));
+        assert_eq!(s.notice().numbers, v(&["9"]));
     }
 
     #[test]
