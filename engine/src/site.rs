@@ -154,3 +154,37 @@ pub fn read_file() -> Map<String, Value> {
         .and_then(|v| if let Value::Object(m) = v { Some(m) } else { None })
         .unwrap_or_default()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn v(a: &[&str]) -> Vec<String> {
+        a.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn newer_numbers() {
+        assert_eq!(newer_than(&v(&["3", "2", "1"]), Some("2")), v(&["3"]));
+        assert_eq!(newer_than(&v(&["3", "2"]), Some("9")), v(&["3", "2"]));
+        assert_eq!(newer_than(&v(&["3", "2"]), None), v(&["3", "2"]));
+    }
+
+    #[test]
+    fn first_run_then_change() {
+        let mut s = Site::new("site_1".into(), "https://x.com".into(), None, vec![], Channels::default());
+        assert!(s.process_update(v(&["2", "1"])));
+        assert_eq!(s.notice().numbers, v(&["2"]));
+        assert!(!s.process_update(v(&["2", "1"])));
+        assert!(s.process_update(v(&["4", "3", "2", "1"])));
+        assert_eq!(s.notice().numbers, v(&["4", "3"]));
+    }
+
+    #[test]
+    fn single_site_announces_last_number() {
+        let mut s = Site::new("site_1".into(), "https://x.com".into(), Some("single".into()), vec![], Channels::default());
+        assert!(s.process_update(v(&["10"])));
+        assert!(s.process_update(v(&["11"])));
+        assert_eq!(s.notice().numbers, v(&["11"]));
+    }
+}

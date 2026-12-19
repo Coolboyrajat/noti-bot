@@ -26,3 +26,21 @@ pub fn caption(numbers: &[String]) -> String {
         _ => format!("🎁 *New Numbers Added* 🎁\n\nFound `{}` numbers, check them out! 💖", numbers.len()),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names() {
+        assert_eq!(domain_name("https://www.example.com/x"), "Example");
+        assert_eq!(domain_name("http://127.0.0.1:9997/"), "127.0.0.1");
+        assert_eq!(domain_name("https://sub.site.org:8443/a?b=1"), "Sub");
+    }
+
+    #[test]
+    fn captions() {
+        assert!(caption(&["+1 234-5".into()]).contains("`+12345`"));
+        assert!(caption(&["1".into(), "2".into()]).contains("Found `2` numbers"));
+    }
+}

@@ -96,3 +96,40 @@ pub async fn parse_website(c: &reqwest::Client, url: &str, selectors: &[String])
     let nums = extract(&page, selectors);
     (!nums.is_empty()).then_some(nums)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn phone_detection() {
+        assert!(is_phone("+1 573-847-7131"));
+        assert!(is_phone("447911123456"));
+        assert!(!is_phone("2026-12-19"));
+        assert!(!is_phone("2 hours ago"));
+        assert!(!is_phone("12345"));
+    }
+
+    #[test]
+    fn auto_detects_numbers_without_selectors() {
+        let html = "<p>Updated 2026-12-19</p><div>+44 7911 000001</div><div>added 2 hours ago</div><div>+44 7911 000001</div><div>+34 612 345 678</div>";
+        assert_eq!(extract(html, &[]), vec!["+44 7911 000001", "+34 612 345 678"]);
+    }
+
+    #[test]
+    fn selector_finds_number_inside_card_text() {
+        let html = r#"<div class="a_info"><span>Messages</span><span>2 hours ago</span><span>+1 573-847-7131</span></div>"#;
+        assert_eq!(extract(html, &[r#"[class*="_info"] span"#.to_string()]), vec!["+1 573-847-7131"]);
+    }
+
+    #[test]
+    fn number_split_over_nodes() {
+        assert_eq!(extract("<p class=n><b>+44</b> <i>7911123456</i></p>", &[".n".to_string()]).len(), 1);
+    }
+
+    #[test]
+    fn json_response() {
+        let body = r#"[{"number":"+44 7911 123456","age":"2h"},{"number":"+1 573-847-7131"}]"#;
+        assert_eq!(extract(body, &[]), vec!["+44 7911 123456", "+1 573-847-7131"]);
+    }
+}
