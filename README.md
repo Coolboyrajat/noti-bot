@@ -41,7 +41,7 @@ Real environment variables win over the file.
 | `URL` | Site to watch, or an array: `["https://a.com", "https://b.com"]` (or `URL_1`, `URL_2`, ...) |
 | `TELEGRAM_BOT_TOKEN` + `CHAT_ID` | Turn Telegram on (both required) |
 | `DISCORD_WEBHOOK_URL` | Turns Discord on |
-| `CHECK_INTERVAL` | Seconds between checks, default `5`, minimum `0.5`. Lower is faster but more likely to get blocked by the site. If the site answers 403/429/503 the bot waits (doubling, up to 60 s) before trying again |
+| `CHECK_INTERVAL` | Seconds between checks, default `5`, minimum `0.5`. Lower is faster but more likely to get blocked by the site. |
 | `SINGLE_MODE` | Telegram: one message per new number |
 | `URL_SELECTORS` / `URL_N_SELECTORS` | Optional CSS selectors for the numbers, separated by `\|\|`. Unset = auto-detect every phone number on the page (or in a JSON response) |
 | `URL_N_TYPE` | `single` or `multiple`; detected if unset |
@@ -73,7 +73,7 @@ and the first check after a restart announces the newest number again.
 engine/src/
 ├── main.rs      # one watcher task per site, sends to the channels
 ├── config.rs    # environment variables
-├── fetch.rs     # HTTP fetching, ETag / unchanged-page detection, back-off
+├── fetch.rs     # HTTP fetching with retries
 ├── parser.rs    # generic number extraction (HTML or JSON)
 ├── site.rs      # per-site state, change detection, persistence
 ├── countries.rs # country code, flag, number formatting

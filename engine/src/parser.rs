@@ -1,19 +1,11 @@
 //! Number extraction that works on any page: configured CSS selectors, otherwise every
 //! phone-number-looking text on the page (or in a JSON response).
 use crate::countries::{clean_number, flag_url};
-use crate::fetch::{fetch, Fetch, PageState};
+use crate::fetch::fetch_url_content;
 use scraper::{Html, Selector};
 use serde_json::Value;
-use std::time::Duration;
 
 pub type Parsed = (Vec<String>, Option<String>);
-
-pub enum Outcome {
-    Found(Parsed),
-    /// Same page as last time: nothing to parse, nothing changed.
-    Unchanged,
-    Nothing,
-}
 
 fn digits(s: &str) -> usize {
     s.chars().filter(char::is_ascii_digit).count()
@@ -101,25 +93,10 @@ fn extract(body: &str, selectors: &[String]) -> Vec<String> {
     select(&doc, &selectors.join(", "))
 }
 
-pub async fn parse_website(c: &reqwest::Client, st: &mut PageState, url: &str, selectors: &[String], interval: Duration) -> Outcome {
-    match fetch(c, url, st, interval).await {
-        Fetch::NotModified => Outcome::Unchanged,
-        Fetch::Blocked | Fetch::Failed => Outcome::Nothing,
-        Fetch::Body { text, hash } => {
-            if st.hash == Some(hash) {
-                return Outcome::Unchanged;
-            }
-            let nums = extract(&text, selectors);
-            match nums.first().map(|n| flag_url(&clean_number(n))) {
-                Some(flag) => {
-                    st.hash = Some(hash);
-                    Outcome::Found((nums, flag))
-                }
-                None => {
-                    st.reset_validators();
-                    Outcome::Nothing
-                }
-            }
-        }
-    }
+/// Fetch `url` and return its numbers (newest first as on the page) and the flag of the first one.
+pub async fn parse_website(c: &reqwest::Client, url: &str, selectors: &[String]) -> Option<Parsed> {
+    let page = fetch_url_content(c, url).await;
+    let nums = extract(&page, selectors);
+    let flag = flag_url(&clean_number(nums.first()?));
+    Some((nums, flag))
 }

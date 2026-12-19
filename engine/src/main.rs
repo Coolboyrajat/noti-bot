@@ -43,27 +43,24 @@ impl Notifier {
 /// Check one site forever, independent of the others.
 async fn watch(s: Shared, c: reqwest::Client, out: Arc<Notifier>) {
     let interval = Duration::from_secs_f64(config::check_interval());
-    let mut page = fetch::PageState::default();
     loop {
         let (enabled, url, selectors) = {
             let g = s.lock().unwrap();
             (g.enabled, g.url.clone(), g.selectors.clone())
         };
         if enabled && !url.is_empty() {
-            match parser::parse_website(&c, &mut page, &url, &selectors, interval).await {
-                parser::Outcome::Found((nums, flag)) => {
+            match parser::parse_website(&c, &url, &selectors).await {
+                Some((nums, flag)) => {
                     let mut g = s.lock().unwrap();
                     if g.process_update(nums, flag) {
                         out.dispatch(g.notice());
                         g.save();
                     }
                 }
-                parser::Outcome::Unchanged => {}
-                parser::Outcome::Nothing => debug(&format!("no numbers from {url}")),
+                None => debug(&format!("no numbers from {url}")),
             }
         }
-        // Wait the interval, or longer while the site is blocking us.
-        tokio::time::sleep(interval.max(page.backoff_remaining())).await;
+        tokio::time::sleep(interval).await;
     }
 }
 

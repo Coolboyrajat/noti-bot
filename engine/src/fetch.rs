@@ -1,10 +1,9 @@
-//! Page fetching: conditional requests, change detection by body hash, and back-off when blocked.
-use std::collections::hash_map::DefaultHasher;
-use std::hash::{Hash, Hasher};
-use std::time::{Duration, Instant};
+//! Page fetching with retries.
+use std::time::Duration;
 
 const UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36";
-const MAX_BACKOFF: Duration = Duration::from_secs(60);
+const MAX_RETRIES: u32 = 3;
+const RETRY_DELAY: Duration = Duration::from_secs(1);
 
 pub fn client() -> reqwest::Client {
     reqwest::Client::builder()
@@ -15,104 +14,39 @@ pub fn client() -> reqwest::Client {
         .expect("http client")
 }
 
-/// What we remember about one site between checks.
-#[derive(Default)]
-pub struct PageState {
-    etag: Option<String>,
-    last_modified: Option<String>,
-    /// Hash of the last body that produced numbers; the same body is not parsed again.
-    pub hash: Option<u64>,
-    blocked_level: u32,
-    blocked_until: Option<Instant>,
-}
-
-impl PageState {
-    /// How long to wait before the next request because the site blocked us.
-    pub fn backoff_remaining(&self) -> Duration {
-        self.blocked_until.map(|t| t.saturating_duration_since(Instant::now())).unwrap_or_default()
-    }
-
-    /// Forget the validators so the next response is parsed from scratch.
-    pub fn reset_validators(&mut self) {
-        self.etag = None;
-        self.last_modified = None;
-        self.hash = None;
-    }
-
-    fn block(&mut self, retry_after: Option<Duration>, interval: Duration) {
-        self.blocked_level = (self.blocked_level + 1).min(6);
-        let delay = retry_after.unwrap_or_else(|| interval * 2u32.pow(self.blocked_level)).min(MAX_BACKOFF);
-        self.blocked_until = Some(Instant::now() + delay);
-    }
-
-    fn ok(&mut self) {
-        self.blocked_level = 0;
-        self.blocked_until = None;
-    }
-}
-
-pub enum Fetch {
-    Body { text: String, hash: u64 },
-    NotModified,
-    Blocked,
-    Failed,
-}
-
-/// GET `url`. A 403/429/503 is treated as a block: no immediate retry, the caller waits (growing delay).
-pub async fn fetch(c: &reqwest::Client, url: &str, st: &mut PageState, interval: Duration) -> Fetch {
-    for attempt in 0..2 {
-        let mut req = c
+/// Fetch page text; "" after retries are exhausted.
+pub async fn fetch_url_content(c: &reqwest::Client, url: &str) -> String {
+    for attempt in 0..MAX_RETRIES {
+        let res = c
             .get(url)
             .header("User-Agent", UA)
             .header("Accept-Language", "en-US,en;q=0.9")
-            .header("Accept", "text/html, application/xhtml+xml, application/xml, application/json");
-        if let Some(e) = &st.etag {
-            req = req.header("If-None-Match", e);
-        }
-        if let Some(m) = &st.last_modified {
-            req = req.header("If-Modified-Since", m);
-        }
-        match req.send().await {
+            .header("Accept", "text/html, application/xhtml+xml, application/xml, application/json")
+            .header("Range", "bytes=0-60000")
+            .send()
+            .await;
+        match res {
             Ok(r) => {
                 let status = r.status();
-                if status.as_u16() == 304 {
-                    st.ok();
-                    return Fetch::NotModified;
-                }
-                if matches!(status.as_u16(), 403 | 429 | 503) {
-                    let retry_after = r
-                        .headers()
-                        .get("retry-after")
-                        .and_then(|v| v.to_str().ok())
-                        .and_then(|v| v.parse::<u64>().ok())
-                        .map(Duration::from_secs);
-                    st.block(retry_after, interval);
-                    eprintln!("[FETCH] {url} -> HTTP {} (blocked), backing off {:?}", status.as_u16(), st.backoff_remaining());
-                    return Fetch::Blocked;
-                }
-                if !status.is_success() {
-                    crate::debug(&format!("{url} -> HTTP {}", status.as_u16()));
-                    return Fetch::Failed;
-                }
-                let header = |n: &str| r.headers().get(n).and_then(|v| v.to_str().ok()).map(String::from);
-                let (etag, last_modified) = (header("etag"), header("last-modified"));
                 match r.text().await {
-                    Ok(text) => {
-                        st.ok();
-                        st.etag = etag;
-                        st.last_modified = last_modified;
-                        let mut h = DefaultHasher::new();
-                        text.hash(&mut h);
-                        return Fetch::Body { text, hash: h.finish() };
+                    Ok(t) if status.is_success() => {
+                        crate::debug(&format!("[FETCH] {url} -> OK (HTTP {}, {} bytes)", status.as_u16(), t.len()));
+                        return t;
                     }
+                    Ok(_) => eprintln!(
+                        "[FETCH] {url} -> {} (HTTP {}), retry {}/{MAX_RETRIES}",
+                        if status.as_u16() == 403 { "BLOCKED" } else { "error" },
+                        status.as_u16(),
+                        attempt + 1
+                    ),
                     Err(e) => crate::debug(&format!("body read failed for {url}: {e}")),
                 }
             }
-            Err(e) => crate::debug(&format!("request failed for {url}: {e}")),
+            Err(e) => crate::debug(&format!("request failed for {url} ({}/{MAX_RETRIES}): {e}", attempt + 1)),
         }
-        if attempt == 0 {
-            tokio::time::sleep(Duration::from_secs(1)).await;
+        if attempt + 1 < MAX_RETRIES {
+            tokio::time::sleep(RETRY_DELAY).await;
         }
     }
-    Fetch::Failed
+    String::new()
 }
