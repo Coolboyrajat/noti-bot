@@ -5,29 +5,31 @@ use crate::names::{caption, domain_name};
 use crate::site::Notice;
 use serde_json::{json, Value};
 
+const COLOR: u32 = 0x2a78d6;
+
 pub async fn send(c: &reqwest::Client, hook: &str, n: &Notice) {
-    let mut desc = caption(&n.numbers.iter().take(1).cloned().collect::<Vec<_>>());
+    // Same text as Telegram. Only several numbers are listed, since Discord has no per-number buttons.
+    let mut text = caption(&n.numbers).replace('*', "**");
     if n.numbers.len() > 1 {
-        desc = caption(&n.numbers);
-    }
-    // Discord has no per-number buttons on a webhook, so list the numbers as copyable code.
-    let list = n.numbers.iter().take(20).map(|x| format!("`{}`", format_number(x, false))).collect::<Vec<_>>().join("\n");
-    let mut embed = json!({
-        "description": format!("{}\n\n{list}", desc.replace('*', "**")),
-        "url": n.url,
-        "color": 0x2a78d6,
-    });
-    if let Some(f) = &n.flag_url {
-        embed["image"] = json!({"url": f});
+        let list = n.numbers.iter().take(20).map(|x| format!("`{}`", format_number(x, false))).collect::<Vec<_>>().join("\n");
+        text = format!("{text}\n\n{list}");
     }
     let label = format!("🌐 Visit Webpage : {}", domain_name(&n.url));
+    // Like Telegram: flag on top, then the text, then the link button.
+    let mut embeds = vec![];
+    if let Some(f) = &n.flag_url {
+        embeds.push(json!({"image": {"url": f}, "color": COLOR}));
+    }
+    embeds.push(json!({"description": text, "color": COLOR}));
     let button = json!([{"type": 1, "components": [{"type": 2, "style": 5, "label": label, "url": n.url}]}]);
     // Link buttons need ?with_components=true on a plain webhook; fall back to a text link without them.
-    if post(c, &format!("{hook}?with_components=true"), json!({"embeds": [embed.clone()], "components": button})).await {
+    if post(c, &format!("{hook}?with_components=true"), json!({"embeds": embeds, "components": button})).await {
         return;
     }
-    embed["description"] = json!(format!("{}\n\n[{label}]({})", embed["description"].as_str().unwrap_or(""), n.url));
-    post(c, hook, json!({"embeds": [embed]})).await;
+    if let Some(last) = embeds.last_mut() {
+        last["description"] = json!(format!("{text}\n\n[{label}]({})", n.url));
+    }
+    post(c, hook, json!({"embeds": embeds})).await;
 }
 
 /// One-line message (startup notice).
