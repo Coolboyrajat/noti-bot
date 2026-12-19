@@ -1,6 +1,6 @@
 //! Text shared by the Telegram and Discord messages.
 
-/// `Esimplus` from `https://www.esimplus.me/...`.
+/// `Example` from `https://www.example.com/...`.
 pub fn domain_name(url: &str) -> String {
     let host = url.trim_start_matches("https://").trim_start_matches("http://").trim_start_matches("www.");
     capitalize(host.split('/').next().unwrap_or("").split('.').next().unwrap_or(""))
