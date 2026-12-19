@@ -1,59 +1,36 @@
-//! Multi-strategy number extraction with a per-domain strategy cache.
+//! Number extraction that works on any page: configured CSS selectors, otherwise every
+//! phone-number-looking text on the page (or in a JSON response).
 use crate::countries::{clean_number, flag_url};
-use crate::fetch::{fetch_url_content, ApiClient};
+use crate::fetch::{fetch, Fetch, PageState};
 use scraper::{Html, Selector};
-use std::collections::HashMap;
-
-const SELECTORS: [&str; 7] = [
-    r#"[class*="_numberInfo"] span"#,
-    r#"[class*="_number"]:not([class*="_numberInfo"])"#,
-    r#"[class*="styles_number__"]"#,
-    ".numbutton",
-    ".card-title",
-    ".latest-added__title a",
-    ".styles_number__jQoac",
-];
+use serde_json::Value;
+use std::time::Duration;
 
 pub type Parsed = (Vec<String>, Option<String>);
 
-#[derive(Clone)]
-enum Strategy {
-    Html(String),
-    Json,
-    ApiKeys,
+pub enum Outcome {
+    Found(Parsed),
+    /// Same page as last time: nothing to parse, nothing changed.
+    Unchanged,
+    Nothing,
 }
 
-#[derive(Default)]
-pub struct StrategyCache {
-    strategies: HashMap<String, Strategy>,
-    failures: HashMap<String, u32>,
+fn digits(s: &str) -> usize {
+    s.chars().filter(char::is_ascii_digit).count()
 }
 
-fn domain(url: &str) -> String {
-    url.rsplit("//").next().unwrap_or("").split('/').next().unwrap_or("").replace("www.", "")
-}
-
-impl StrategyCache {
-    fn get(&mut self, url: &str) -> Option<Strategy> {
-        let d = domain(url);
-        if *self.failures.get(&d).unwrap_or(&0) > 3 {
-            self.strategies.remove(&d);
-            self.failures.insert(d, 0);
-            return None;
-        }
-        self.strategies.get(&d).cloned()
-    }
-    fn save(&mut self, url: &str, s: Strategy) {
-        let d = domain(url);
-        self.failures.insert(d.clone(), 0);
-        self.strategies.insert(d, s);
-    }
-    fn fail(&mut self, url: &str) {
-        *self.failures.entry(domain(url)).or_insert(0) += 1;
+/// Whole text is a phone number: `+` then digits/spaces/dashes/parentheses, or a bare 10-15 digit run.
+/// (Dates, prices and "2 hours ago" don't match.)
+fn is_phone(text: &str) -> bool {
+    let t = text.trim();
+    let ok_chars = |s: &str| s.chars().all(|c| c.is_ascii_digit() || matches!(c, ' ' | '-' | '(' | ')'));
+    match t.strip_prefix('+') {
+        Some(rest) => ok_chars(rest) && (7..=15).contains(&digits(rest)),
+        None => t.chars().all(|c| c.is_ascii_digit()) && (10..=15).contains(&t.len()),
     }
 }
 
-/// Phone number inside `text`: optional `+`, then digits/spaces/dashes/parentheses, 7-15 digits.
+/// Phone number at the start of `text` (from its first `+` if any): `+1 573-847-7131 New` gives `+1 573-847-7131`.
 fn extract_number(text: &str) -> Option<String> {
     let t = text.trim();
     let s = t.find('+').map_or(t, |i| &t[i..]);
@@ -62,111 +39,87 @@ fn extract_number(text: &str) -> Option<String> {
         .take_while(|&(i, c)| (i == 0 && c == '+') || c.is_ascii_digit() || matches!(c, ' ' | '-' | '(' | ')'))
         .map(|(_, c)| c)
         .collect();
-    let digits = out.chars().filter(char::is_ascii_digit).count();
-    (7..=15).contains(&digits).then(|| out.trim().to_string())
+    (7..=15).contains(&digits(&out)).then(|| out.trim().to_string())
 }
 
-/// Numbers matched by `selector`, in document order, without duplicates. Containers that
-/// also hold other text ("added 2 hours ago ...") still yield just the number.
-fn select(html: &str, selector: &str) -> Vec<String> {
-    let doc = Html::parse_document(html);
-    let Ok(sel) = Selector::parse(selector) else { return vec![] };
-    let mut out: Vec<String> = vec![];
+fn push_unique(out: &mut Vec<String>, n: String) {
+    if !out.contains(&n) {
+        out.push(n);
+    }
+}
+
+/// Numbers inside elements matched by the configured selectors, in document order.
+fn select(doc: &Html, selector: &str) -> Vec<String> {
+    let Ok(sel) = Selector::parse(selector) else {
+        eprintln!("[WARN] invalid CSS selector: {selector}");
+        return vec![];
+    };
+    let mut out = vec![];
     for e in doc.select(&sel) {
-        let found = e
-            .text()
-            .find_map(extract_number)
-            .or_else(|| extract_number(&e.text().map(str::trim).collect::<Vec<_>>().concat()));
+        // A number in one text node, else one split over several nodes (`+44` `7911 123456`).
+        let found = e.text().find_map(extract_number).or_else(|| extract_number(&e.text().map(str::trim).collect::<Vec<_>>().concat()));
         if let Some(n) = found {
-            if !out.contains(&n) {
-                out.push(n);
-            }
+            push_unique(&mut out, n);
         }
     }
     out
 }
 
-fn finish(nums: Vec<String>) -> Option<Parsed> {
-    let first = nums.first()?;
-    let flag = flag_url(&clean_number(first));
-    Some((nums, flag))
+/// Every text on the page that is exactly a phone number, in document order.
+fn scan(doc: &Html) -> Vec<String> {
+    let mut out = vec![];
+    for t in doc.root_element().text().filter(|t| is_phone(t)) {
+        push_unique(&mut out, t.trim().to_string());
+    }
+    out
 }
 
-pub async fn parse_website(
-    c: &reqwest::Client,
-    cache: &tokio::sync::Mutex<StrategyCache>,
-    url: &str,
-    selectors: &[String],
-) -> Option<Parsed> {
-    // Configured selectors are combined into one CSS selector list, so every
-    // matching element is returned once, in document order.
-    if !selectors.is_empty() {
-        let page = fetch_url_content(c, url).await;
-        if !page.is_empty() {
-            if let Some(r) = finish(select(&page, &selectors.join(", "))) {
-                return Some(r);
-            }
-        }
-        let api = ApiClient::new(c.clone(), url);
-        if let Some(r) = finish(api.json_numbers().await) {
-            return Some(r);
-        }
-        if let Some(r) = finish(api.active_numbers().await) {
-            return Some(r);
-        }
-        cache.lock().await.fail(url);
-        return None;
+fn walk_json(v: &Value, out: &mut Vec<String>) {
+    match v {
+        Value::String(s) if is_phone(s) => push_unique(out, s.trim().to_string()),
+        Value::Number(n) if is_phone(&n.to_string()) => push_unique(out, n.to_string()),
+        Value::Array(a) => a.iter().for_each(|x| walk_json(x, out)),
+        Value::Object(o) => o.values().for_each(|x| walk_json(x, out)),
+        _ => {}
     }
-    let cached = cache.lock().await.get(url);
-    match cached {
-        Some(Strategy::Html(sel)) => {
-            let page = fetch_url_content(c, url).await;
-            if !page.is_empty() {
-                let n = select(&page, &sel);
-                if !n.is_empty() {
-                    return finish(n);
+}
+
+fn extract(body: &str, selectors: &[String]) -> Vec<String> {
+    let t = body.trim_start();
+    if t.starts_with('[') || t.starts_with('{') {
+        if let Ok(v) = serde_json::from_str::<Value>(t) {
+            let mut out = vec![];
+            walk_json(&v, &mut out);
+            return out;
+        }
+    }
+    let doc = Html::parse_document(body);
+    if selectors.is_empty() {
+        return scan(&doc);
+    }
+    // Configured selectors are combined, so every matching element is returned once, in document order.
+    select(&doc, &selectors.join(", "))
+}
+
+pub async fn parse_website(c: &reqwest::Client, st: &mut PageState, url: &str, selectors: &[String], interval: Duration) -> Outcome {
+    match fetch(c, url, st, interval).await {
+        Fetch::NotModified => Outcome::Unchanged,
+        Fetch::Blocked | Fetch::Failed => Outcome::Nothing,
+        Fetch::Body { text, hash } => {
+            if st.hash == Some(hash) {
+                return Outcome::Unchanged;
+            }
+            let nums = extract(&text, selectors);
+            match nums.first().map(|n| flag_url(&clean_number(n))) {
+                Some(flag) => {
+                    st.hash = Some(hash);
+                    Outcome::Found((nums, flag))
+                }
+                None => {
+                    st.reset_validators();
+                    Outcome::Nothing
                 }
             }
         }
-        Some(Strategy::Json) => {
-            let n = ApiClient::new(c.clone(), url).json_numbers().await;
-            if let Some(r) = finish(n) {
-                return Some(r);
-            }
-        }
-        Some(Strategy::ApiKeys) => {
-            let n = ApiClient::new(c.clone(), url).active_numbers().await;
-            if let Some(r) = finish(n) {
-                return Some(r);
-            }
-        }
-        None => {}
     }
-
-    // Strategy 1: HTML selectors
-    let page = fetch_url_content(c, url).await;
-    if !page.is_empty() {
-        for sel in SELECTORS {
-            let n = select(&page, sel);
-            if !n.is_empty() {
-                cache.lock().await.save(url, Strategy::Html(sel.to_string()));
-                return finish(n);
-            }
-        }
-    }
-    // Strategy 2: JSON endpoint
-    let api = ApiClient::new(c.clone(), url);
-    let n = api.json_numbers().await;
-    if !n.is_empty() {
-        cache.lock().await.save(url, Strategy::Json);
-        return finish(n);
-    }
-    // Strategy 3: API key endpoints
-    let n = api.active_numbers().await;
-    if !n.is_empty() {
-        cache.lock().await.save(url, Strategy::ApiKeys);
-        return finish(n);
-    }
-    cache.lock().await.fail(url);
-    None
 }

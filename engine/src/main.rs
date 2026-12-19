@@ -41,26 +41,29 @@ impl Notifier {
 }
 
 /// Check one site forever, independent of the others.
-async fn watch(s: Shared, c: reqwest::Client, cache: Arc<tokio::sync::Mutex<parser::StrategyCache>>, out: Arc<Notifier>) {
+async fn watch(s: Shared, c: reqwest::Client, out: Arc<Notifier>) {
     let interval = Duration::from_secs_f64(config::check_interval());
+    let mut page = fetch::PageState::default();
     loop {
         let (enabled, url, selectors) = {
             let g = s.lock().unwrap();
             (g.enabled, g.url.clone(), g.selectors.clone())
         };
         if enabled && !url.is_empty() {
-            match parser::parse_website(&c, &cache, &url, &selectors).await {
-                Some((nums, flag)) => {
+            match parser::parse_website(&c, &mut page, &url, &selectors, interval).await {
+                parser::Outcome::Found((nums, flag)) => {
                     let mut g = s.lock().unwrap();
                     if g.process_update(nums, flag) {
                         out.dispatch(g.notice());
                         g.save();
                     }
                 }
-                None => debug(&format!("no data from {url}")),
+                parser::Outcome::Unchanged => {}
+                parser::Outcome::Nothing => debug(&format!("no numbers from {url}")),
             }
         }
-        tokio::time::sleep(interval).await;
+        // Wait the interval, or longer while the site is blocking us.
+        tokio::time::sleep(interval.max(page.backoff_remaining())).await;
     }
 }
 
@@ -107,8 +110,7 @@ async fn main() {
     }
     let out = Arc::new(Notifier { client: client.clone(), discord, telegram });
 
-    let cache = Arc::new(tokio::sync::Mutex::new(parser::StrategyCache::default()));
-    let tasks: Vec<_> = sites.iter().map(|s| tokio::spawn(watch(s.clone(), client.clone(), cache.clone(), out.clone()))).collect();
+    let tasks: Vec<_> = sites.iter().map(|s| tokio::spawn(watch(s.clone(), client.clone(), out.clone()))).collect();
     for t in tasks {
         let _ = t.await;
     }

@@ -51,10 +51,6 @@ pub fn check_interval() -> f64 {
     env::var("CHECK_INTERVAL").ok().and_then(|v| v.trim().parse::<f64>().ok()).unwrap_or(5.0).max(0.5)
 }
 
-pub fn api_key() -> Option<String> {
-    non_empty("API_KEY")
-}
-
 /// Load `config_file.env` (KEY=VALUE lines) without overriding real environment variables.
 pub fn load_env_file() {
     let Ok(text) = std::fs::read_to_string("config_file.env") else { return };
@@ -68,24 +64,12 @@ pub fn load_env_file() {
     }
 }
 
-/// Built-in selectors for known sites. A site can need more than one selector
-/// at once (numbers are rendered under different classes on the same page).
-fn default_selectors(url: &str) -> Vec<String> {
-    if url.contains("esimplus.me") {
-        return vec![
-            r#"[class*="_numberInfo"] span"#.into(),
-            r#"[class*="_number"]:not([class*="_numberInfo"])"#.into(),
-        ];
-    }
-    vec![]
-}
-
 /// `URL_n_SELECTORS` / `URL_SELECTORS`: selectors separated by `||`.
-fn selectors_for(n: usize, url: &str) -> Vec<String> {
+fn selectors_for(n: usize) -> Vec<String> {
     let custom = non_empty(&format!("URL_{n}_SELECTORS")).or_else(|| if n == 1 { non_empty("URL_SELECTORS") } else { None });
     match custom {
         Some(v) => v.split("||").map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).collect(),
-        None => default_selectors(url),
+        None => vec![],
     }
 }
 
@@ -166,7 +150,7 @@ pub fn load_site_configs() -> Vec<SiteConfig> {
             let n = i + 1;
             SiteConfig {
                 site_id: format!("site_{n}"),
-                selectors: selectors_for(n, &url),
+                selectors: selectors_for(n),
                 channels: channels_for(n),
                 kind: non_empty(&format!("URL_{n}_TYPE")),
                 url,

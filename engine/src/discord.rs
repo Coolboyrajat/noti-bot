@@ -12,7 +12,17 @@ pub async fn send(c: &reqwest::Client, hook: &str, n: &Notice) {
     // "Found N numbers", since Discord has no per-number buttons.
     let mut text = caption(&n.numbers).replace('*', "**");
     if n.numbers.len() > 1 {
-        let list = n.numbers.iter().take(20).map(|x| format!("`+{}`", clean_number(x))).collect::<Vec<_>>().join("\n");
+        // Two numbers per row, rows separated by a blank line.
+        let rows: Vec<String> = n
+            .numbers
+            .iter()
+            .take(20)
+            .map(|x| format!("`+{}`", clean_number(x)))
+            .collect::<Vec<_>>()
+            .chunks(2)
+            .map(|pair| pair.join("  "))
+            .collect();
+        let list = rows.join("\n\n");
         text = format!("{text}\n\n{list}");
     }
     let label = format!("🌐 Visit Webpage : {}", domain_name(&n.url));
