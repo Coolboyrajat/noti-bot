@@ -43,7 +43,7 @@ Real environment variables win over the file.
 | `DISCORD_WEBHOOK_URL` | Turns Discord on |
 | `CHECK_INTERVAL` | Seconds between checks, default `5`, minimum `0.5`. Lower is faster but more likely to get blocked by the site. |
 | `SINGLE_MODE` | Telegram: one message per new number |
-| `URL_SELECTORS` / `URL_N_SELECTORS` | Optional CSS selectors for the numbers, separated by `\|\|`. Unset = auto-detect every phone number on the page (or in a JSON response) |
+| `URL_SELECTORS` / `URL_N_SELECTORS` | Optional CSS selectors for the numbers, separated by `\|\|`. Unset = the default number-list selectors, then every phone number on the page outside received messages (or in a JSON response) |
 | `URL_N_TYPE` | `single` or `multiple`; detected if unset |
 | `URL_N_NOTIFICATION` | `telegram`, `discord` or `both` for site N; default is every channel with credentials |
 | `DEV_MODE` | Verbose logs |
