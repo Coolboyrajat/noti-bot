@@ -6,6 +6,7 @@ mod config;
 mod countries;
 mod discord;
 mod fetch;
+mod names;
 mod parser;
 mod site;
 mod telegram;
@@ -100,7 +101,11 @@ async fn main() {
         b.startup_message().await;
         tokio::spawn(b.clone().run());
     }
-    let out = Arc::new(Notifier { client: client.clone(), discord: config::discord_webhook(), telegram });
+    let discord = config::discord_webhook();
+    if let Some(hook) = &discord {
+        discord::text(&client, hook, "At Your Service 🍒🍄").await;
+    }
+    let out = Arc::new(Notifier { client: client.clone(), discord, telegram });
 
     let cache = Arc::new(tokio::sync::Mutex::new(parser::StrategyCache::default()));
     let tasks: Vec<_> = sites.iter().map(|s| tokio::spawn(watch(s.clone(), client.clone(), cache.clone(), out.clone()))).collect();

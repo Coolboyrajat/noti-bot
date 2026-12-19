@@ -1,5 +1,6 @@
 //! Telegram side: notification messages with buttons, and the settings menus.
 use crate::countries::{clean_number, format_number};
+use crate::names::{capitalize, domain_name};
 use crate::site::{Notice, Shared};
 use crate::telegram::Api;
 use serde_json::{json, Value};
@@ -25,20 +26,6 @@ pub struct Bot {
     sites: Arc<Vec<Shared>>,
     single_mode: AtomicBool,
     cards: Mutex<VecDeque<Card>>,
-}
-
-/// `Esimplus` from `https://www.esimplus.me/...`.
-pub fn domain_name(url: &str) -> String {
-    let host = url.trim_start_matches("https://").trim_start_matches("http://").trim_start_matches("www.");
-    capitalize(host.split('/').next().unwrap_or("").split('.').next().unwrap_or(""))
-}
-
-fn capitalize(s: &str) -> String {
-    let mut ch = s.chars();
-    match ch.next() {
-        Some(f) => f.to_uppercase().collect::<String>() + &ch.as_str().to_lowercase(),
-        None => String::new(),
-    }
 }
 
 /// Label used in the monitoring menu: the domain, or `E : US` for `/country/us` style URLs.
@@ -70,13 +57,6 @@ fn markup(rows: Vec<Vec<Value>>) -> Value {
     json!({"inline_keyboard": rows})
 }
 
-fn caption(numbers: &[String]) -> String {
-    match numbers {
-        [one] => format!("🎁 *New Number Added* 🎁\n\n`{}` check it out! 💖", one.chars().filter(|c| !c.is_whitespace() && *c != '-').collect::<String>()),
-        _ => format!("🎁 *New Numbers Added* 🎁\n\nFound `{}` numbers, check them out! 💖", numbers.len()),
-    }
-}
-
 impl Bot {
     pub fn new(api: Api, sites: Arc<Vec<Shared>>) -> Arc<Self> {
         Arc::new(Bot { api, sites, single_mode: AtomicBool::new(crate::config::single_mode()), cards: Mutex::new(VecDeque::new()) })
@@ -101,7 +81,7 @@ impl Bot {
     async fn send_card(&self, n: &Notice, numbers: Vec<String>) {
         let mut card = Card { message_id: 0, site_id: n.site_id.clone(), numbers };
         let kb = self.main_keyboard(&card, &n.url);
-        match self.api.send_card(n.flag_url.as_deref(), &caption(&card.numbers), kb).await {
+        match self.api.send_card(n.flag_url.as_deref(), &crate::names::caption(&card.numbers), kb).await {
             Ok(id) => {
                 println!("[TELEGRAM] sent {} for {} (message {id})", card.numbers.join(","), n.site_id);
                 card.message_id = id;
@@ -289,15 +269,8 @@ mod tests {
 
     #[test]
     fn names() {
-        assert_eq!(domain_name("https://www.esimplus.me/x"), "Esimplus");
         assert_eq!(button_name("https://sms.com/", true), "Sms");
         assert_eq!(button_name("https://sms.com/country/us", false), "S : US : Disabled");
         assert_eq!(button_name("https://sms.com/countries/germany", true), "S : Germany");
-    }
-
-    #[test]
-    fn captions() {
-        assert!(caption(&["+1 234-5".into()]).contains("`+12345`"));
-        assert!(caption(&["1".into(), "2".into()]).contains("Found `2` numbers"));
     }
 }
