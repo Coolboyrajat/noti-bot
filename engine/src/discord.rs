@@ -1,6 +1,6 @@
 //! Discord notifications through a channel webhook (`DISCORD_WEBHOOK_URL`),
 //! laid out like the Telegram message: flag, headline, number, link to the site.
-use crate::countries::format_number;
+use crate::countries::clean_number;
 use crate::names::{caption, domain_name};
 use crate::site::Notice;
 use serde_json::{json, Value};
@@ -8,12 +8,10 @@ use serde_json::{json, Value};
 const COLOR: u32 = 0x2a78d6;
 
 pub async fn send(c: &reqwest::Client, hook: &str, n: &Notice) {
-    // Same text as Telegram. Only several numbers are listed, since Discord has no per-number buttons.
-    let mut text = caption(&n.numbers).replace('*', "**");
-    if n.numbers.len() > 1 {
-        let list = n.numbers.iter().take(20).map(|x| format!("`{}`", format_number(x, false))).collect::<Vec<_>>().join("\n");
-        text = format!("{text}\n\n{list}");
-    }
+    // Same text as Telegram, then the number(s) as the third row (unformatted, +15738477131), since
+    // Discord has no per-number buttons.
+    let list = n.numbers.iter().take(20).map(|x| format!("`+{}`", clean_number(x))).collect::<Vec<_>>().join("\n");
+    let text = format!("{}\n\n{list}", caption(&n.numbers).replace('*', "**"));
     let label = format!("🌐 Visit Webpage : {}", domain_name(&n.url));
     let mut embed = json!({"description": text, "color": COLOR});
     if let Some(f) = &n.flag_url {
