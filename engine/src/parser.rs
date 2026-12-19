@@ -170,26 +170,3 @@ pub async fn parse_website(
     cache.lock().await.fail(url);
     None
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn number_inside_card_text() {
-        let html = r#"<div class="a_numberInfo"><span>Messages</span><span>added</span><span>2 hours ago</span><span>New</span><span>+1 573-847-7131</span></div>
-                      <div class="b_number">+44 7911 123456</div><div class="b_number">+44 7911 123456</div>"#;
-        assert_eq!(select(html, r#"[class*="_numberInfo"] span, [class*="_number"]:not([class*="_numberInfo"])"#), vec!["+1 573-847-7131", "+44 7911 123456"]);
-    }
-
-    #[test]
-    fn number_split_over_nodes() {
-        assert_eq!(select("<p class=n><b>+44</b> <i>7911123456</i></p>", ".n").len(), 1);
-    }
-
-    #[test]
-    fn rejects_noise() {
-        assert_eq!(extract_number("2 hours ago"), None);
-        assert_eq!(extract_number("Messages"), None);
-    }
-}

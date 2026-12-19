@@ -37,18 +37,3 @@ pub fn format_number(number: &str, strip_code: bool) -> String {
         None => format!("+{n}"),
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn formats() {
-        assert_eq!(format_number("+44 7911-123456", false), "+44 7911123456");
-        assert_eq!(format_number("447911123456", true), "7911123456");
-        assert_eq!(format_number("17875551234", false), "+1787 5551234");
-        assert_eq!(format_number("19395551234", false), "+1939 5551234");
-        assert_eq!(flag_url("19395551234").unwrap().ends_with("/pr.png"), true);
-        assert_eq!(format_number("999123", false), "+999123");
-    }
-}

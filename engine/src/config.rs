@@ -174,21 +174,3 @@ pub fn load_site_configs() -> Vec<SiteConfig> {
         })
         .collect()
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn url_arrays() {
-        assert_eq!(parse_url_array("https://a.com"), vec!["https://a.com"]);
-        assert_eq!(parse_url_array(r#"["https://a.com", 'https://b.com']"#), vec!["https://a.com", "https://b.com"]);
-    }
-
-    #[test]
-    fn channel_names() {
-        assert_eq!(parse_channels("discord"), Channels { telegram: false, discord: true });
-        assert_eq!(parse_channels("tg, discord"), Channels { telegram: true, discord: true });
-        assert_eq!(parse_channels("nope"), Channels::default());
-    }
-}

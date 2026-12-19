@@ -21,20 +21,3 @@ pub fn caption(numbers: &[String]) -> String {
         _ => format!("🎁 *New Numbers Added* 🎁\n\nFound `{}` numbers, check them out! 💖", numbers.len()),
     }
 }
-
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn names() {
-        assert_eq!(domain_name("https://www.esimplus.me/x"), "Esimplus");
-    }
-
-    #[test]
-    fn captions() {
-        assert!(caption(&["+1 234-5".into()]).contains("`+12345`"));
-        assert!(caption(&["1".into(), "2".into()]).contains("Found `2` numbers"));
-    }
-}

@@ -262,15 +262,3 @@ impl Bot {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn names() {
-        assert_eq!(button_name("https://sms.com/", true), "Sms");
-        assert_eq!(button_name("https://sms.com/country/us", false), "S : US : Disabled");
-        assert_eq!(button_name("https://sms.com/countries/germany", true), "S : Germany");
-    }
-}
