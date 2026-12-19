@@ -1,5 +1,6 @@
 //! Number extraction that works on any page: configured CSS selectors, otherwise every
 //! phone-number-looking text on the page (or in a JSON response).
+use crate::fetch::fetch_url_content;
 use scraper::{Html, Selector};
 use serde_json::Value;
 
@@ -72,7 +73,7 @@ fn walk_json(v: &Value, out: &mut Vec<String>) {
     }
 }
 
-pub fn extract(body: &str, selectors: &[String]) -> Vec<String> {
+fn extract(body: &str, selectors: &[String]) -> Vec<String> {
     let t = body.trim_start();
     if t.starts_with('[') || t.starts_with('{') {
         if let Ok(v) = serde_json::from_str::<Value>(t) {
@@ -87,6 +88,13 @@ pub fn extract(body: &str, selectors: &[String]) -> Vec<String> {
     }
     // Configured selectors are combined, so every matching element is returned once, in document order.
     select(&doc, &selectors.join(", "))
+}
+
+/// Fetch `url` and return its numbers, in page order; `None` when there are none.
+pub async fn parse_website(c: &reqwest::Client, url: &str, selectors: &[String]) -> Option<Vec<String>> {
+    let page = fetch_url_content(c, url).await;
+    let nums = extract(&page, selectors);
+    (!nums.is_empty()).then_some(nums)
 }
 
 #[cfg(test)]

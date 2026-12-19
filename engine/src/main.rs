@@ -40,40 +40,24 @@ impl Notifier {
     }
 }
 
-fn hash_of(page: &str) -> u64 {
-    use std::hash::{Hash, Hasher};
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    page.hash(&mut h);
-    h.finish()
-}
-
 /// Check one site forever, independent of the others.
 async fn watch(s: Shared, c: reqwest::Client, out: Arc<Notifier>) {
     let interval = Duration::from_secs_f64(config::check_interval());
-    let mut validators = fetch::Validators::default();
-    let mut last_hash = None;
     loop {
         let (enabled, url, selectors) = {
             let g = s.lock().unwrap();
             (g.enabled, g.url.clone(), g.selectors.clone())
         };
         if enabled && !url.is_empty() {
-            if let fetch::Page::Body(page) = fetch::fetch_url_content(&c, &url, &mut validators).await {
-                // Same bytes as last time: nothing new, so skip the parse.
-                let hash = hash_of(&page);
-                if last_hash != Some(hash) {
-                    let nums = parser::extract(&page, &selectors);
-                    if nums.is_empty() {
-                        debug(&format!("no numbers from {url}"));
-                    } else {
-                        last_hash = Some(hash);
-                        let mut g = s.lock().unwrap();
-                        if g.process_update(nums) {
-                            out.dispatch(g.notice());
-                            g.save();
-                        }
+            match parser::parse_website(&c, &url, &selectors).await {
+                Some(nums) => {
+                    let mut g = s.lock().unwrap();
+                    if g.process_update(nums) {
+                        out.dispatch(g.notice());
+                        g.save();
                     }
                 }
+                None => debug(&format!("no numbers from {url}")),
             }
         }
         tokio::time::sleep(interval).await;
