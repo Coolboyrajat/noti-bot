@@ -17,13 +17,36 @@ pub fn clean_number(s: &str) -> String {
     s.chars().filter(|c| !c.is_whitespace() && *c != '-' && *c != '+').collect()
 }
 
-/// Flag URL for the longest matching country code.
+/// Longest matching (country code, ISO code) for a cleaned number.
+fn detect(n: &str) -> Option<(&'static str, &'static str)> {
+    CODES.iter().filter(|(c, _)| n.starts_with(c)).max_by_key(|(c, _)| c.len()).copied()
+}
+
+/// Flag URL for the country the number belongs to.
 pub fn flag_url(number: &str) -> Option<String> {
+    detect(&clean_number(number)).map(|(_, iso)| format!("https://flagpedia.net/data/flags/w580/{iso}.png"))
+}
+
+/// `+44 7911123456`; with `strip_code` just `7911123456`. Unknown countries keep the whole number.
+pub fn format_number(number: &str, strip_code: bool) -> String {
     let n = clean_number(number);
-    let mut codes: Vec<&(&str, &str)> = CODES.iter().collect();
-    codes.sort_by_key(|(c, _)| std::cmp::Reverse(c.len())); // stable
-    codes
-        .into_iter()
-        .find(|(c, _)| n.starts_with(c))
-        .map(|(_, iso)| format!("https://flagpedia.net/data/flags/w580/{iso}.png"))
+    match detect(&n) {
+        Some((code, _)) if strip_code => n[code.len()..].to_string(),
+        Some((code, _)) => format!("+{code} {}", &n[code.len()..]),
+        None if strip_code => n,
+        None => format!("+{n}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn formats() {
+        assert_eq!(format_number("+44 7911-123456", false), "+44 7911123456");
+        assert_eq!(format_number("447911123456", true), "7911123456");
+        assert_eq!(format_number("17875551234", false), "+1787 5551234");
+        assert_eq!(format_number("999123", false), "+999123");
+    }
 }

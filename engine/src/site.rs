@@ -1,5 +1,9 @@
 //! Per-site state machine and persistence (website_data.json).
+use crate::config::Channels;
+use std::sync::{Arc, Mutex};
 use serde_json::{json, Map, Value};
+
+pub type Shared = Arc<Mutex<Site>>;
 
 pub const DATA_FILE: &str = "website_data.json";
 
@@ -8,20 +12,40 @@ pub struct Site {
     pub url: String,
     pub kind: Option<String>, // "single" | "multiple" | detected
     pub enabled: bool,
-    pub position: usize,
     pub is_initial_run: bool,
     pub last_number: Option<String>,
     pub previous_last_number: Option<String>,
     pub latest_numbers: Vec<String>,
     pub flag_url: Option<String>,
     pub selectors: Vec<String>,
-    pub channels: Vec<String>,
+    pub channels: Channels,
+}
+
+/// What to announce for one detected change; shared by every channel.
+#[derive(Clone)]
+pub struct Notice {
+    pub site_id: String,
+    pub url: String,
+    pub multiple: bool,
+    pub initial: bool,
+    pub flag_url: Option<String>,
+    /// Numbers to announce (newest first).
+    pub numbers: Vec<String>,
+    pub channels: Channels,
+}
+
+/// Numbers listed before `previous` (the newer ones); all of them if it is unknown.
+fn newer_than(all: &[String], previous: Option<&str>) -> Vec<String> {
+    match previous.and_then(|p| all.iter().position(|n| n == p)) {
+        Some(pos) => all[..pos].to_vec(),
+        None => all.to_vec(),
+    }
 }
 
 impl Site {
-    pub fn new(site_id: String, url: String, kind: Option<String>, position: usize, selectors: Vec<String>, channels: Vec<String>) -> Self {
+    pub fn new(site_id: String, url: String, kind: Option<String>, selectors: Vec<String>, channels: Channels) -> Self {
         Site {
-            site_id, url, kind, enabled: true, position, is_initial_run: true,
+            site_id, url, kind, enabled: true, is_initial_run: true,
             last_number: None, previous_last_number: None, latest_numbers: vec![], flag_url: None, selectors, channels,
         }
     }
@@ -74,28 +98,23 @@ impl Site {
         }
     }
 
-    pub fn notification(&self) -> Value {
-        let mut v = json!({
-            "site_id": self.site_id,
-            "url": self.url,
-            "type": self.kind,
-            "is_initial_run": self.is_initial_run,
-            "flag_url": self.flag_url,
-            "previous_last_number": self.previous_last_number,
-            "last_number": self.last_number,
-            "channels": self.channels,
-        });
-        if self.is_multiple() {
-            v["numbers"] = json!(self.latest_numbers);
+    pub fn notice(&self) -> Notice {
+        let numbers = if !self.is_multiple() {
+            self.last_number.iter().cloned().collect()
+        } else if self.is_initial_run {
+            self.latest_numbers.iter().take(1).cloned().collect()
         } else {
-            v["number"] = json!(self.last_number);
+            newer_than(&self.latest_numbers, self.previous_last_number.as_deref())
+        };
+        Notice {
+            site_id: self.site_id.clone(),
+            url: self.url.clone(),
+            multiple: self.is_multiple(),
+            initial: self.is_initial_run,
+            flag_url: self.flag_url.clone(),
+            numbers,
+            channels: self.channels,
         }
-        v
-    }
-
-    pub fn describe(&self) -> Value {
-        json!({"site_id": self.site_id, "url": self.url, "type": self.kind,
-               "enabled": self.enabled, "position": self.position, "channels": self.channels})
     }
 
     pub fn load(&mut self, file: &Map<String, Value>) {
@@ -138,4 +157,30 @@ pub fn read_file() -> Map<String, Value> {
         .and_then(|t| serde_json::from_str::<Value>(&t).ok())
         .and_then(|v| if let Value::Object(m) = v { Some(m) } else { None })
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn v(a: &[&str]) -> Vec<String> {
+        a.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn newer_numbers() {
+        assert_eq!(newer_than(&v(&["3", "2", "1"]), Some("2")), v(&["3"]));
+        assert_eq!(newer_than(&v(&["3", "2"]), Some("9")), v(&["3", "2"]));
+        assert_eq!(newer_than(&v(&["3", "2"]), None), v(&["3", "2"]));
+    }
+
+    #[test]
+    fn first_run_then_change() {
+        let mut s = Site::new("site_1".into(), "https://x.com".into(), None, vec![], Channels::default());
+        assert!(s.process_update(v(&["2", "1"]), None));
+        assert_eq!(s.notice().numbers, v(&["2"]));
+        assert!(!s.process_update(v(&["2", "1"]), None));
+        assert!(s.process_update(v(&["4", "3", "2", "1"]), None));
+        assert_eq!(s.notice().numbers, v(&["4", "3"]));
+    }
 }

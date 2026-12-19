@@ -1,15 +1,71 @@
-//! Environment configuration (mirrors the old bot/config.py).
+//! Environment configuration.
 use std::env;
+
+/// Where a notification goes. Derived from which credentials are present.
+#[derive(Clone, Copy, Default, Debug, PartialEq)]
+pub struct Channels {
+    pub telegram: bool,
+    pub discord: bool,
+}
 
 pub struct SiteConfig {
     pub site_id: String,
     pub url: String,
     pub kind: Option<String>,
-    pub position: usize,
     /// CSS selectors to read numbers from (merged, in document order).
     pub selectors: Vec<String>,
-    /// Where notifications go: "telegram" and/or "discord".
-    pub channels: Vec<String>,
+    pub channels: Channels,
+}
+
+#[derive(Clone)]
+pub struct TelegramConfig {
+    pub token: String,
+    pub chat_id: String,
+}
+
+/// Telegram is on when both `TELEGRAM_BOT_TOKEN` and `CHAT_ID` are set.
+pub fn telegram() -> Option<TelegramConfig> {
+    Some(TelegramConfig { token: non_empty("TELEGRAM_BOT_TOKEN")?, chat_id: non_empty("CHAT_ID")? })
+}
+
+/// Discord is on when `DISCORD_WEBHOOK_URL` is set.
+pub fn discord_webhook() -> Option<String> {
+    non_empty("DISCORD_WEBHOOK_URL")
+}
+
+/// Channels with credentials, i.e. what notifications go to by default.
+pub fn available_channels() -> Channels {
+    Channels { telegram: telegram().is_some(), discord: discord_webhook().is_some() }
+}
+
+pub fn single_mode() -> bool {
+    flag("SINGLE_MODE")
+}
+
+pub fn dev_mode() -> bool {
+    flag("DEV_MODE")
+}
+
+/// Seconds between checks (decimals allowed, minimum 0.5).
+pub fn check_interval() -> f64 {
+    env::var("CHECK_INTERVAL").ok().and_then(|v| v.trim().parse::<f64>().ok()).unwrap_or(5.0).max(0.5)
+}
+
+pub fn api_key() -> Option<String> {
+    non_empty("API_KEY")
+}
+
+/// Load `config_file.env` (KEY=VALUE lines) without overriding real environment variables.
+pub fn load_env_file() {
+    let Ok(text) = std::fs::read_to_string("config_file.env") else { return };
+    for line in text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
+        if let Some((k, v)) = line.split_once('=') {
+            let k = k.trim();
+            if env::var_os(k).is_none() {
+                env::set_var(k, v.trim().trim_matches(|c| c == '"' || c == '\''));
+            }
+        }
+    }
 }
 
 /// Built-in selectors for known sites. A site can need more than one selector
@@ -34,64 +90,37 @@ fn selectors_for(n: usize, url: &str) -> Vec<String> {
 }
 
 /// Parse `telegram`, `discord`, `telegram,discord`, `both`/`all`; unknown names are ignored.
-pub fn parse_channels(v: &str) -> Vec<String> {
-    let mut out: Vec<String> = vec![];
+pub fn parse_channels(v: &str) -> Channels {
+    let mut out = Channels::default();
     for p in v.split(|c: char| c == ',' || c == '+' || c.is_whitespace()).map(|p| p.trim().to_lowercase()) {
-        let names: &[&str] = match p.as_str() {
-            "telegram" | "tg" => &["telegram"],
-            "discord" => &["discord"],
-            "both" | "all" => &["telegram", "discord"],
-            _ => &[],
-        };
-        for n in names {
-            if !out.iter().any(|o| o == n) {
-                out.push(n.to_string());
+        match p.as_str() {
+            "telegram" | "tg" => out.telegram = true,
+            "discord" => out.discord = true,
+            "both" | "all" => {
+                out.telegram = true;
+                out.discord = true;
             }
+            _ => {}
         }
     }
     out
 }
 
-/// Channels for site `n`: `URL_n_NOTIFICATION`, else `NOTIFY_ON`, else every
-/// channel that has credentials configured (Telegram if no credentials at all).
-fn channels_for(n: usize) -> Vec<String> {
-    for key in [format!("URL_{n}_NOTIFICATION"), "NOTIFY_ON".to_string()] {
-        if let Some(v) = non_empty(&key) {
-            let c = parse_channels(&v);
-            if c.is_empty() {
-                eprintln!("[WARN] {key}={v:?} has no valid channel (use telegram, discord or both)");
-            } else {
-                return c;
-            }
-        }
+/// Channels for site `n`: every channel with credentials, optionally narrowed
+/// by `URL_n_NOTIFICATION` (`telegram`, `discord` or `both`).
+fn channels_for(n: usize) -> Channels {
+    let available = available_channels();
+    let key = format!("URL_{n}_NOTIFICATION");
+    let Some(v) = non_empty(&key) else { return available };
+    let want = parse_channels(&v);
+    if want == Channels::default() {
+        eprintln!("[WARN] {key}={v:?} has no valid channel (use telegram, discord or both)");
+        return available;
     }
-    let mut c = vec![];
-    if non_empty("TELEGRAM_BOT_TOKEN").is_some() {
-        c.push("telegram".to_string());
+    if (want.telegram && !available.telegram) || (want.discord && !available.discord) {
+        eprintln!("[WARN] {key}={v:?} names a channel whose credentials are not set; it is skipped");
     }
-    if discord_webhook().is_some() {
-        c.push("discord".to_string());
-    }
-    if c.is_empty() {
-        c.push("telegram".to_string());
-    }
-    c
-}
-
-pub fn discord_webhook() -> Option<String> {
-    non_empty("DISCORD_WEBHOOK_URL")
-}
-
-pub fn check_interval() -> u64 {
-    env::var("CHECK_INTERVAL").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(5)
-}
-
-pub fn dev_mode() -> bool {
-    env::var("DEV_MODE").map(|v| v.to_lowercase() == "true").unwrap_or(false)
-}
-
-pub fn api_key() -> Option<String> {
-    env::var("API_KEY").ok().filter(|v| !v.is_empty())
+    Channels { telegram: want.telegram && available.telegram, discord: want.discord && available.discord }
 }
 
 /// Accepts a single URL or an array like `["a", "b"]`, `['a','b']` or `[a, b]`.
@@ -113,38 +142,53 @@ pub fn parse_url_array(s: &str) -> Vec<String> {
     vec![s.to_string()]
 }
 
-fn non_empty(key: &str) -> Option<String> {
-    env::var(key).ok().filter(|v| !v.is_empty())
+fn flag(key: &str) -> bool {
+    env::var(key).map(|v| v.trim().eq_ignore_ascii_case("true")).unwrap_or(false)
 }
 
+fn non_empty(key: &str) -> Option<String> {
+    env::var(key).ok().map(|v| v.trim().to_string()).filter(|v| !v.is_empty())
+}
+
+/// Sites from `URL` (one URL or an array), else from `URL_1`, `URL_2`, ...
 pub fn load_site_configs() -> Vec<SiteConfig> {
-    let mut out = vec![];
-    if let Some(url_env) = non_empty("URL") {
-        for (i, url) in parse_url_array(&url_env).into_iter().enumerate() {
-            let n = i + 1;
-            out.push(SiteConfig {
-                site_id: format!("site_{n}"),
-                selectors: selectors_for(n, &url),
-                channels: channels_for(n),
-                url,
-                kind: non_empty(&format!("URL_{n}_TYPE")),
-                position: n,
-            });
-        }
-    }
-    if out.is_empty() {
+    let mut urls = non_empty("URL").map(|u| parse_url_array(&u)).unwrap_or_default();
+    if urls.is_empty() {
         let mut n = 1;
-        while let Some(url) = non_empty(&format!("URL_{n}")) {
-            out.push(SiteConfig {
-                site_id: format!("site_{n}"),
-                selectors: selectors_for(n, &url),
-                channels: channels_for(n),
-                url,
-                kind: non_empty(&format!("URL_{n}_TYPE")),
-                position: n,
-            });
+        while let Some(u) = non_empty(&format!("URL_{n}")) {
+            urls.push(u);
             n += 1;
         }
     }
-    out
+    urls.into_iter()
+        .enumerate()
+        .map(|(i, url)| {
+            let n = i + 1;
+            SiteConfig {
+                site_id: format!("site_{n}"),
+                selectors: selectors_for(n, &url),
+                channels: channels_for(n),
+                kind: non_empty(&format!("URL_{n}_TYPE")),
+                url,
+            }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn url_arrays() {
+        assert_eq!(parse_url_array("https://a.com"), vec!["https://a.com"]);
+        assert_eq!(parse_url_array(r#"["https://a.com", 'https://b.com']"#), vec!["https://a.com", "https://b.com"]);
+    }
+
+    #[test]
+    fn channel_names() {
+        assert_eq!(parse_channels("discord"), Channels { telegram: false, discord: true });
+        assert_eq!(parse_channels("tg, discord"), Channels { telegram: true, discord: true });
+        assert_eq!(parse_channels("nope"), Channels::default());
+    }
 }
