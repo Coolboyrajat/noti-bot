@@ -1,9 +1,14 @@
 //! Text shared by the Telegram and Discord messages.
 
-/// `Example` from `https://www.example.com/...`.
+/// `Example` from `https://www.example.com/...`; an IP address or `localhost` is shown as is.
 pub fn domain_name(url: &str) -> String {
-    let host = url.trim_start_matches("https://").trim_start_matches("http://").trim_start_matches("www.");
-    capitalize(host.split('/').next().unwrap_or("").split('.').next().unwrap_or(""))
+    let rest = url.trim_start_matches("https://").trim_start_matches("http://").trim_start_matches("www.");
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let host = host.rsplit_once(':').filter(|(_, p)| p.chars().all(|c| c.is_ascii_digit())).map_or(host, |(h, _)| h);
+    if host.chars().all(|c| c.is_ascii_digit() || c == '.') {
+        return host.to_string();
+    }
+    capitalize(host.split('.').next().unwrap_or(""))
 }
 
 pub fn capitalize(s: &str) -> String {

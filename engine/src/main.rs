@@ -50,9 +50,9 @@ async fn watch(s: Shared, c: reqwest::Client, out: Arc<Notifier>) {
         };
         if enabled && !url.is_empty() {
             match parser::parse_website(&c, &url, &selectors).await {
-                Some((nums, flag)) => {
+                Some(nums) => {
                     let mut g = s.lock().unwrap();
-                    if g.process_update(nums, flag) {
+                    if g.process_update(nums) {
                         out.dispatch(g.notice());
                         g.save();
                     }

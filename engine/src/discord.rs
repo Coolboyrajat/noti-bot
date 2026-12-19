@@ -1,6 +1,6 @@
 //! Discord notifications through a channel webhook (`DISCORD_WEBHOOK_URL`),
 //! laid out like the Telegram message: flag, headline, number, link to the site.
-use crate::countries::clean_number;
+use crate::countries::{clean_number, flag_url};
 use crate::names::{caption, domain_name};
 use crate::site::Notice;
 use serde_json::{json, Value};
@@ -27,7 +27,7 @@ pub async fn send(c: &reqwest::Client, hook: &str, n: &Notice) {
     }
     let label = format!("🌐 Visit Webpage : {}", domain_name(&n.url));
     let mut embed = json!({"description": text, "color": COLOR});
-    if let Some(f) = &n.flag_url {
+    if let Some(f) = n.numbers.first().and_then(|x| flag_url(x)) {
         embed["image"] = json!({"url": f});
     }
     let button = json!([{"type": 1, "components": [{"type": 2, "style": 5, "label": label, "url": n.url}]}]);

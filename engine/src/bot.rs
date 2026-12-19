@@ -1,5 +1,5 @@
 //! Telegram side: notification messages with buttons, and the settings menus.
-use crate::countries::{clean_number, format_number};
+use crate::countries::{clean_number, flag_url, format_number};
 use crate::names::{capitalize, domain_name};
 use crate::site::{Notice, Shared};
 use crate::telegram::Api;
@@ -81,7 +81,7 @@ impl Bot {
     async fn send_card(&self, n: &Notice, numbers: Vec<String>) {
         let mut card = Card { message_id: 0, site_id: n.site_id.clone(), numbers };
         let kb = self.main_keyboard(&card, &n.url);
-        match self.api.send_card(n.flag_url.as_deref(), &crate::names::caption(&card.numbers), kb).await {
+        match self.api.send_card(card.numbers.first().and_then(|x| flag_url(x)).as_deref(), &crate::names::caption(&card.numbers), kb).await {
             Ok(id) => {
                 println!("[TELEGRAM] sent {} for {} (message {id})", card.numbers.join(","), n.site_id);
                 card.message_id = id;

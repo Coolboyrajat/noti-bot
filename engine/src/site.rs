@@ -16,7 +16,6 @@ pub struct Site {
     pub last_number: Option<String>,
     pub previous_last_number: Option<String>,
     pub latest_numbers: Vec<String>,
-    pub flag_url: Option<String>,
     pub selectors: Vec<String>,
     pub channels: Channels,
 }
@@ -28,7 +27,6 @@ pub struct Notice {
     pub url: String,
     pub multiple: bool,
     pub initial: bool,
-    pub flag_url: Option<String>,
     /// Numbers to announce (newest first).
     pub numbers: Vec<String>,
     pub channels: Channels,
@@ -46,7 +44,7 @@ impl Site {
     pub fn new(site_id: String, url: String, kind: Option<String>, selectors: Vec<String>, channels: Channels) -> Self {
         Site {
             site_id, url, kind, enabled: true, is_initial_run: true,
-            last_number: None, previous_last_number: None, latest_numbers: vec![], flag_url: None, selectors, channels,
+            last_number: None, previous_last_number: None, latest_numbers: vec![], selectors, channels,
         }
     }
 
@@ -55,7 +53,7 @@ impl Site {
     }
 
     /// Returns true when a notification should be sent.
-    pub fn process_update(&mut self, data: Vec<String>, flag: Option<String>) -> bool {
+    pub fn process_update(&mut self, data: Vec<String>) -> bool {
         if data.is_empty() {
             return false;
         }
@@ -66,7 +64,7 @@ impl Site {
         let multiple = self.is_multiple();
 
         if self.last_number.is_none() || (multiple && self.latest_numbers.is_empty()) {
-            self.apply(data, flag, true);
+            self.apply(data, true);
             return true;
         }
         let changed = if multiple {
@@ -77,12 +75,12 @@ impl Site {
             self.last_number.as_deref() != Some(first.as_str())
         };
         if changed {
-            self.apply(data, flag, false);
+            self.apply(data, false);
         }
         changed
     }
 
-    fn apply(&mut self, data: Vec<String>, flag: Option<String>, initial: bool) {
+    fn apply(&mut self, data: Vec<String>, initial: bool) {
         let first = data[0].clone();
         if initial {
             self.last_number = Some(first);
@@ -92,7 +90,6 @@ impl Site {
             self.last_number = Some(first);
         }
         self.is_initial_run = initial;
-        self.flag_url = flag;
         if self.is_multiple() {
             self.latest_numbers = data;
         }
@@ -111,7 +108,6 @@ impl Site {
             url: self.url.clone(),
             multiple: self.is_multiple(),
             initial: self.is_initial_run,
-            flag_url: self.flag_url.clone(),
             numbers,
             channels: self.channels,
         }
