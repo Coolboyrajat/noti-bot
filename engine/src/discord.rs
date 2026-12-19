@@ -15,21 +15,17 @@ pub async fn send(c: &reqwest::Client, hook: &str, n: &Notice) {
         text = format!("{text}\n\n{list}");
     }
     let label = format!("🌐 Visit Webpage : {}", domain_name(&n.url));
-    // Like Telegram: flag on top, then the text, then the link button.
-    let mut embeds = vec![];
+    let mut embed = json!({"description": text, "color": COLOR});
     if let Some(f) = &n.flag_url {
-        embeds.push(json!({"image": {"url": f}, "color": COLOR}));
+        embed["image"] = json!({"url": f});
     }
-    embeds.push(json!({"description": text, "color": COLOR}));
     let button = json!([{"type": 1, "components": [{"type": 2, "style": 5, "label": label, "url": n.url}]}]);
     // Link buttons need ?with_components=true on a plain webhook; fall back to a text link without them.
-    if post(c, &format!("{hook}?with_components=true"), json!({"embeds": embeds, "components": button})).await {
+    if post(c, &format!("{hook}?with_components=true"), json!({"embeds": [embed.clone()], "components": button})).await {
         return;
     }
-    if let Some(last) = embeds.last_mut() {
-        last["description"] = json!(format!("{text}\n\n[{label}]({})", n.url));
-    }
-    post(c, hook, json!({"embeds": embeds})).await;
+    embed["description"] = json!(format!("{text}\n\n[{label}]({})", n.url));
+    post(c, hook, json!({"embeds": [embed]})).await;
 }
 
 /// One-line message (startup notice).
