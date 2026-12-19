@@ -9,7 +9,7 @@ const CODES: &[(&str, &str)] = &[
     ("354", "is"), ("358", "fi"), ("359", "bg"), ("370", "lt"), ("371", "lv"), ("372", "ee"),
     ("380", "ua"), ("381", "rs"), ("385", "hr"), ("386", "si"), ("387", "ba"), ("420", "cz"),
     ("421", "sk"), ("670", "tl"), ("852", "hk"), ("886", "tw"), ("972", "il"), ("995", "ge"),
-    ("1787", "pr"),
+    ("1787", "pr"), ("1939", "pr"),
 ];
 
 /// Strip spaces, dashes and '+'.
@@ -47,6 +47,8 @@ mod tests {
         assert_eq!(format_number("+44 7911-123456", false), "+44 7911123456");
         assert_eq!(format_number("447911123456", true), "7911123456");
         assert_eq!(format_number("17875551234", false), "+1787 5551234");
+        assert_eq!(format_number("19395551234", false), "+1939 5551234");
+        assert_eq!(flag_url("19395551234").unwrap().ends_with("/pr.png"), true);
         assert_eq!(format_number("999123", false), "+999123");
     }
 }
