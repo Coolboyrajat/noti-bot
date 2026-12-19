@@ -53,12 +53,37 @@ impl StrategyCache {
     }
 }
 
+/// Phone number inside `text`: optional `+`, then digits/spaces/dashes/parentheses, 7-15 digits.
+fn extract_number(text: &str) -> Option<String> {
+    let t = text.trim();
+    let s = t.find('+').map_or(t, |i| &t[i..]);
+    let out: String = s
+        .char_indices()
+        .take_while(|&(i, c)| (i == 0 && c == '+') || c.is_ascii_digit() || matches!(c, ' ' | '-' | '(' | ')'))
+        .map(|(_, c)| c)
+        .collect();
+    let digits = out.chars().filter(char::is_ascii_digit).count();
+    (7..=15).contains(&digits).then(|| out.trim().to_string())
+}
+
+/// Numbers matched by `selector`, in document order, without duplicates. Containers that
+/// also hold other text ("added 2 hours ago ...") still yield just the number.
 fn select(html: &str, selector: &str) -> Vec<String> {
     let doc = Html::parse_document(html);
     let Ok(sel) = Selector::parse(selector) else { return vec![] };
-    doc.select(&sel)
-        .map(|e| e.text().map(str::trim).collect::<Vec<_>>().concat())
-        .collect()
+    let mut out: Vec<String> = vec![];
+    for e in doc.select(&sel) {
+        let found = e
+            .text()
+            .find_map(extract_number)
+            .or_else(|| extract_number(&e.text().map(str::trim).collect::<Vec<_>>().concat()));
+        if let Some(n) = found {
+            if !out.contains(&n) {
+                out.push(n);
+            }
+        }
+    }
+    out
 }
 
 fn finish(nums: Vec<String>) -> Option<Parsed> {
@@ -144,4 +169,27 @@ pub async fn parse_website(
     }
     cache.lock().await.fail(url);
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn number_inside_card_text() {
+        let html = r#"<div class="a_numberInfo"><span>Messages</span><span>added</span><span>2 hours ago</span><span>New</span><span>+1 573-847-7131</span></div>
+                      <div class="b_number">+44 7911 123456</div><div class="b_number">+44 7911 123456</div>"#;
+        assert_eq!(select(html, r#"[class*="_numberInfo"] span, [class*="_number"]:not([class*="_numberInfo"])"#), vec!["+1 573-847-7131", "+44 7911 123456"]);
+    }
+
+    #[test]
+    fn number_split_over_nodes() {
+        assert_eq!(select("<p class=n><b>+44</b> <i>7911123456</i></p>", ".n").len(), 1);
+    }
+
+    #[test]
+    fn rejects_noise() {
+        assert_eq!(extract_number("2 hours ago"), None);
+        assert_eq!(extract_number("Messages"), None);
+    }
 }

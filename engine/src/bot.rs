@@ -111,7 +111,7 @@ impl Bot {
                     cards.pop_front();
                 }
             }
-            Err(e) => eprintln!("[TELEGRAM] send failed for {}: {e}", n.site_id),
+            Err(e) => eprintln!("[TELEGRAM] send failed for {}: {e} (numbers: {:?})", n.site_id, card.numbers),
         }
     }
 

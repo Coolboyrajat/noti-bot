@@ -16,7 +16,7 @@ pub async fn send(c: &reqwest::Client, hook: &str, n: &Notice) {
         embed["thumbnail"] = json!({"url": f});
     }
     match c.post(hook).json(&json!({"embeds": [embed]})).send().await {
-        Ok(r) if r.status().is_success() => {}
+        Ok(r) if r.status().is_success() => println!("[DISCORD] sent {}", n.numbers.join(",")),
         Ok(r) => eprintln!("[DISCORD] webhook returned {}", r.status()),
         Err(e) => eprintln!("[DISCORD] webhook failed: {e}"),
     }
