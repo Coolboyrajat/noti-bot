@@ -1,5 +1,4 @@
-//! Number extraction: configured CSS selectors, otherwise the default number-list selectors,
-//! otherwise every phone-number-looking text outside received messages (or in a JSON response).
+//! Number extraction: only the configured CSS selectors (or a JSON response). No selector, no numbers.
 use crate::fetch::fetch_url_content;
 use scraper::{Html, Selector};
 use serde_json::Value;
@@ -54,31 +53,6 @@ fn select(doc: &Html, selector: &str) -> Vec<String> {
     out
 }
 
-/// Selectors tried, in this order, when none are configured: the first one that finds numbers wins.
-/// They target the number lists of common SMS-number sites, so the bot reads the list of numbers
-/// and not the numbers that appear inside messages.
-const DEFAULT_SELECTORS: [&str; 5] = [
-    r#"[class*="_numberInfo"] span"#,
-    r#"[class*="_number"]:not([class*="_numberInfo"])"#,
-    r#"[class*="styles_number__"]"#,
-    ".numbutton",
-    ".card-title",
-];
-
-/// Every text on the page that is exactly a phone number, in document order. Text inside received
-/// messages (`<article>`) is skipped: it changes with every SMS and is not a new number.
-fn scan(doc: &Html) -> Vec<String> {
-    let mut out = vec![];
-    for node in doc.root_element().descendants() {
-        let Some(t) = node.value().as_text() else { continue };
-        let skipped = node.ancestors().filter_map(|a| a.value().as_element()).any(|e| matches!(e.name(), "article" | "script" | "style" | "noscript"));
-        if !skipped && is_phone(t) {
-            push_unique(&mut out, t.trim().to_string());
-        }
-    }
-    out
-}
-
 fn walk_json(v: &Value, out: &mut Vec<String>) {
     match v {
         Value::String(s) if is_phone(s) => push_unique(out, s.trim().to_string()),
@@ -100,8 +74,7 @@ fn extract(body: &str, selectors: &[String]) -> Vec<String> {
     }
     let doc = Html::parse_document(body);
     if selectors.is_empty() {
-        let found = DEFAULT_SELECTORS.iter().map(|sel| select(&doc, sel)).find(|n| !n.is_empty());
-        return found.unwrap_or_else(|| scan(&doc));
+        return vec![];
     }
     // Configured selectors are combined, so every matching element is returned once, in document order.
     select(&doc, &selectors.join(", "))
@@ -109,6 +82,9 @@ fn extract(body: &str, selectors: &[String]) -> Vec<String> {
 
 /// Fetch `url` and return its numbers, in page order; `None` when there are none.
 pub async fn parse_website(c: &reqwest::Client, url: &str, selectors: &[String]) -> Option<Vec<String>> {
+    if selectors.is_empty() {
+        eprintln!("[WARN] no selectors set for {url}; set URL_SELECTORS or URL_N_SELECTORS");
+    }
     let page = fetch_url_content(c, url).await;
     let nums = extract(&page, selectors);
     (!nums.is_empty()).then_some(nums)
@@ -128,23 +104,10 @@ mod tests {
     }
 
     #[test]
-    fn auto_detects_numbers_without_selectors() {
-        let html = "<p>Updated 2026-12-19</p><div>+44 7911 000001</div><div>added 2 hours ago</div><div>+44 7911 000001</div><div>+34 612 345 678</div>";
-        assert_eq!(extract(html, &[]), vec!["+44 7911 000001", "+34 612 345 678"]);
-    }
-
-    #[test]
-    fn default_selectors_ignore_message_feed() {
-        // Live SMS feed first (changes with every message), then the number list.
-        let html = r#"<article><header><div>+1 833-833-1107</div><div>3 minutes ago</div></header><div>code 538135</div></article>
-            <div class="x_numberInfo"><span>+44 7520 686584</span></div><div class="x_numberInfo"><span>+1 939-315-0868</span></div>"#;
-        assert_eq!(extract(html, &[]), vec!["+44 7520 686584", "+1 939-315-0868"]);
-    }
-
-    #[test]
-    fn generic_scan_skips_messages() {
-        let html = "<article><div>+1 833-833-1107</div></article><div>+34 612 345 678</div>";
-        assert_eq!(extract(html, &[]), vec!["+34 612 345 678"]);
+    fn only_selector_numbers_are_read() {
+        let html = r#"<article><div>+1 833-833-1107</div></article><div class="x_numberInfo"><span>+44 7520 686584</span></div>"#;
+        assert_eq!(extract(html, &[r#"[class*="_numberInfo"] span"#.to_string()]), vec!["+44 7520 686584"]);
+        assert!(extract(html, &[]).is_empty());
     }
 
     #[test]
