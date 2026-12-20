@@ -81,4 +81,9 @@ dmypy.json
 .pytype/
 
 # Cython debug symbols
-cython_debug/ 
+cython_debug/
+engine/target/
+
+# Secrets and local state
+config_file.env
+website_data.json

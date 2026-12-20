@@ -1,94 +1,84 @@
 # noti-bot
+
+Watches websites for new phone numbers and notifies you on Telegram, Discord, or both, as soon as they appear.
+It is one small Rust program: about 8 MB of RAM, no other runtime.
+
+## What you get
+
+- **Telegram:** flag photo, the number, and buttons: tap the number to get it without the country code
+  (the message is deleted after 30 s), Settings (stop/start monitoring per site, Single Mode) and a link to the site.
+  `/ping` checks the bot is alive.
+- **Discord:** the same message with the flag and a "Visit Webpage" link button. Discord webhooks can't have
+  interactive buttons, so Settings and number buttons are Telegram only.
+- Channels are picked from the credentials you set. Only Telegram's, only Discord's, or both.
+
+## 1. Get the credentials
+
+### Telegram bot token
+1. In Telegram, open [@BotFather](https://t.me/BotFather) and send `/newbot`.
+2. Pick a name and a username ending in `bot`.
+3. Copy the token it gives you (`123456789:AA...`). That is `TELEGRAM_BOT_TOKEN`.
+
+### Telegram chat ID
+1. Open your new bot and press **Start** (send it any message).
+2. Open `https://api.telegram.org/bot<YOUR_TOKEN>/getUpdates` in a browser.
+3. Find `"chat":{"id":123456789,...}`. That number is `CHAT_ID`.
+   (For a group, add the bot to the group and send a message there; the ID starts with `-`.)
+
+Alternatively message [@userinfobot](https://t.me/userinfobot) to see your own user ID.
+
+### Discord webhook
+1. In Discord open the channel's **Edit Channel** > **Integrations** > **Webhooks** > **New Webhook**.
+2. **Copy Webhook URL**. That is `DISCORD_WEBHOOK_URL`.
+
+## 2. Configure
+
+Copy `sample.env` to `config_file.env` and fill it in (or set the same names as environment variables).
+Real environment variables win over the file.
+
+| Variable | Description |
+|---|---|
+| `URL` | Site to watch, or an array: `["https://a.com", "https://b.com"]` (or `URL_1`, `URL_2`, ...) |
+| `TELEGRAM_BOT_TOKEN` + `CHAT_ID` | Turn Telegram on (both required) |
+| `DISCORD_WEBHOOK_URL` | Turns Discord on |
+| `CHECK_INTERVAL` | Seconds between checks, default `5`, minimum `0.5`. Lower is faster but more likely to get blocked by the site. |
+| `SINGLE_MODE` | Telegram: one message per new number |
+| `URL_SELECTORS` / `URL_N_SELECTORS` | Optional CSS selectors for the numbers, separated by `\|\|`. Unset = two defaults: `[class*="_numberInfo"] span`, then `[class*="_number"]:not([class*="_numberInfo"])`. No whole-page scan (JSON responses excepted) |
+| `URL_N_TYPE` | `single` or `multiple`; detected if unset |
+| `URL_N_NOTIFICATION` | `telegram`, `discord` or `both` for site N; default is every channel with credentials |
+| `DEV_MODE` | Verbose logs |
+
+## 3. Run
+
+Locally (needs [Rust](https://rustup.rs)):
+
+    cd engine
+    cargo build --release
+    ./target/release/noti-engine      # run it from the folder that holds config_file.env
+
+With Docker:
+
+    docker build -t noti-bot .
+    docker run --env-file config_file.env noti-bot
+
+On [Railway](https://railway.com): deploy this repository (the `Dockerfile` is picked up automatically)
+and add the variables above in the service's **Variables** tab. No port or domain is needed.
+
+State (the last numbers seen) is kept in `website_data.json`; without a volume it resets on each deploy,
+and the first check after a restart announces the newest number again.
+
+## Layout
+
 ```
-├── bot/
-│   ├── __init__.py
-│   ├── api.py             # Handle API calls
-│   ├── config.py          # Configuration loading
-│   ├── handlers.py        # Bot command handlers
-│   ├── monitoring.py      # Website monitoring logic
-│   ├── notifications.py   # Notification sending logic
-│   ├── storage.py         # Data storage operations
-│   └── utils.py           # Helper functions
-├── main.py                # Entry point (simplified)
-```
-
-| Secret Name        | Value Example                | Description                                  |
-|--------------------|------------------------------|----------------------------------------------|
-| TELEGRAM_BOT_TOKEN | your-telegram-bot-token      | Your Telegram bot's API token                |
-| URL                | https://your-webpage.com <br> or <br> ["https://your-webpage.com", "https://your-webpage.com"]| The base URL for your website. <br> For Multiple Site Monitoring pass the URL as an array with single or double quotes               |
-| CHAT_ID            | your-telegram-chat-id        | Your Telegram chat ID for notifications      |
-
-<br>
-
-    pip install aiogram aiohttp bs4 lxml python-dotenv
-<br>
-
-## Hosting Options Comparison
-
-| Platform | Free Hours/Month | Always-On | Credit Card Required | Additional Notes |
-|----------|-----------------|-----------|---------------------|------------------|
-| Railway | 720 | ✅ Yes* | ❌ No | *Until hours are exhausted |
-| Replit | Limited | ❌ No | ❌ No | Good for testing purpose only |
-| Fly.io | Unknown | ✅ Yes | ✅ Yes | Requires Repl Boosts |
-| Heroku | 500 | ❌ No | ✅ Yes | - |
-| Google Cloud Run | - | - | - | 1 GB RAM included |
-| AWS | 750 | - | ✅ Yes | Free for 12 months only |
-| PythonAnywhere | - | - | - | - |
-| Oracle Cloud | - | - | - | - |
-| CodeSpace | - | - | - | - |
-
-> Note: "-" indicates information not provided in original documentation
-
-### Key Features to Consider:
-- **Hours/Month**: Amount of free compute time
-- **Always-On**: Whether the service keeps running continuously
-- **Credit Card**: Whether a credit card is required for registration
-- **Additional Notes**: Special conditions or limitations
-
-<br>
-
-<!-- # Platform specific Secrets -->
-
-
-# Commands for Manual Deployment
-```
-pip install -r requirements.txt
-```
-
-- These will download all the deplendencies required for the project to get it `LIVE`
-
-```
-python main.py
-```
-- To Run
-
-
-## For Firebase Studio
-Run the following commands in the terminal
-
-STEP 1:
-```
-curl https://bootstrap.pypa.io/get-pip.py -o get-pip.py
-```
-STEP 2:
-```
-python3 -m venv .venv
-```
-STEP 3:
-```
-source .venv/bin/activate
-```
-STEP 4:
-```
-pip install -r requirements.txt
-```
-
-or merge the `STEP 3` and `STEP 4`
-```
-source .venv/bin/activate && pip install -r requirements.txt
-```
-
-or combine the `STEP 2`, `STEP 3` and `STEP 4`
-```
-python3 -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt
+engine/src/
+├── main.rs      # one watcher task per site, sends to the channels
+├── config.rs    # environment variables
+├── fetch.rs     # HTTP fetching with retries
+├── parser.rs    # generic number extraction (HTML or JSON)
+├── site.rs      # per-site state, change detection, persistence
+├── countries.rs # country code, flag, number formatting
+├── names.rs     # text shared by both channels
+├── telegram.rs  # Telegram Bot API client
+├── bot.rs       # Telegram messages, buttons, menus
+└── discord.rs   # Discord webhook
 ```
