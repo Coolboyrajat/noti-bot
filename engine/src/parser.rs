@@ -1,4 +1,5 @@
-//! Number extraction: only the configured CSS selectors (or a JSON response). No selector, no numbers.
+//! Number extraction: the configured CSS selectors, otherwise the two default selectors (or a JSON response).
+//! No whole-page scan.
 use crate::fetch::fetch_url_content;
 use scraper::{Html, Selector};
 use serde_json::Value;
@@ -53,6 +54,12 @@ fn select(doc: &Html, selector: &str) -> Vec<String> {
     out
 }
 
+/// Used when no selectors are configured; the first one that finds numbers wins.
+const DEFAULT_SELECTORS: [&str; 2] = [
+    r#"[class*="_numberInfo"] span"#,
+    r#"[class*="_number"]:not([class*="_numberInfo"])"#,
+];
+
 fn walk_json(v: &Value, out: &mut Vec<String>) {
     match v {
         Value::String(s) if is_phone(s) => push_unique(out, s.trim().to_string()),
@@ -74,7 +81,7 @@ fn extract(body: &str, selectors: &[String]) -> Vec<String> {
     }
     let doc = Html::parse_document(body);
     if selectors.is_empty() {
-        return vec![];
+        return DEFAULT_SELECTORS.iter().map(|sel| select(&doc, sel)).find(|n| !n.is_empty()).unwrap_or_default();
     }
     // Configured selectors are combined, so every matching element is returned once, in document order.
     select(&doc, &selectors.join(", "))
@@ -82,9 +89,6 @@ fn extract(body: &str, selectors: &[String]) -> Vec<String> {
 
 /// Fetch `url` and return its numbers, in page order; `None` when there are none.
 pub async fn parse_website(c: &reqwest::Client, url: &str, selectors: &[String]) -> Option<Vec<String>> {
-    if selectors.is_empty() {
-        eprintln!("[WARN] no selectors set for {url}; set URL_SELECTORS or URL_N_SELECTORS");
-    }
     let page = fetch_url_content(c, url).await;
     let nums = extract(&page, selectors);
     (!nums.is_empty()).then_some(nums)
@@ -107,7 +111,9 @@ mod tests {
     fn only_selector_numbers_are_read() {
         let html = r#"<article><div>+1 833-833-1107</div></article><div class="x_numberInfo"><span>+44 7520 686584</span></div>"#;
         assert_eq!(extract(html, &[r#"[class*="_numberInfo"] span"#.to_string()]), vec!["+44 7520 686584"]);
-        assert!(extract(html, &[]).is_empty());
+        // No selectors configured: the default selectors give the same result.
+        assert_eq!(extract(html, &[]), vec!["+44 7520 686584"]);
+        assert!(extract("<div>+34 612 345 678</div>", &[]).is_empty());
     }
 
     #[test]
